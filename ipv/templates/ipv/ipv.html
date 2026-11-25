@@ -1,0 +1,1008 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es" class="h-full bg-slate-50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% if rol == 'dependienta' %}BinarIA S.U.R.L. · Punto de Venta{% else %}IPV Meriendas - Inventario de Precio de Venta{% endif %}</title>
+    <link rel="stylesheet" href="{% static 'ipv/css/fonts.css' %}">
+    <link rel="stylesheet" href="{% static 'ipv/css/tailwind.css' %}">
+    <script src="{% static 'ipv/vendor/lucide.min.js' %}"></script>
+    {% if rol == 'dependienta' %}
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:wght@400;500;600&display=swap" rel="stylesheet">
+    <script>
+        window.tailwind = { theme: { extend: {
+            colors: {
+                brand: {
+                    DEFAULT: '#2b1fc4',
+                    50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa',
+                    500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af', 900: '#1e3a8a', 950: '#172554'
+                },
+                brandLight: '#ecebfb', brandChip: '#e2e0f8', brandMuted: '#4a4690',
+                brandBg: '#f7f6fe', brandDark: '#0a0a12'
+            },
+            fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], serif: ['Newsreader', 'Georgia', 'serif'] }
+        } } };
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    {% endif %}
+    <style>
+        .reportes-container { width: 100%; max-width: 80rem; margin: 0 auto; }
+        .report-period-tabs { display: flex; gap: 4px; background: #f1f2f5; border-radius: 10px; padding: 3px; }
+        .report-period-tab { border: 0; background: transparent; padding: 9px 20px; border-radius: 8px; color: #6b7280; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .report-period-tab.active { background: #fff; color: #111827; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+        .report-range { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+        .report-range.hidden { display: none; }
+        .report-range input { border: 1px solid #e5e7eb; border-radius: 8px; padding: 7px 9px; background: #fff; font-family: inherit; font-size: 14px; }
+        .report-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+        .report-kpi, .report-box { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; padding: 12px; min-width: 0; }
+        .report-kpi small { color: #6b7280; font-size: 13px; }
+        .report-kpi strong { display: block; margin: 3px 0; font-size: 24px; letter-spacing: -.5px; }
+        .report-chart-grid { display: grid; grid-template-columns: 1.3fr 1fr 1.45fr; gap: 12px; }
+        .report-table-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; margin-top: 12px; }
+        .report-box h3 { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+        .report-chart-area { height: 250px; min-width: 0; }
+        .report-chart-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+        .report-chart-svg text { font-family: Inter, system-ui, sans-serif; }
+        .report-chart-mark { cursor: pointer; outline: none; }
+        .report-chart-mark:focus-visible { filter: drop-shadow(0 0 2px #111827); }
+        .report-legend { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding-top: 8px; color: #4b5563; font-size: 13px; }
+        .report-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .report-legend i { width: 10px; height: 10px; border-radius: 50%; }
+        .report-donut-wrap { height: 210px; }
+        .report-product-row { margin-bottom: 16px; cursor: pointer; outline: none; }
+        .report-product-row:focus-visible { border-radius: 5px; outline: 2px solid #2563eb; outline-offset: 3px; }
+        .report-product-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; font-size: 13px; }
+        .report-product-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .report-product-bar { height: 14px; overflow: hidden; border-radius: 4px; background: #e5e7eb; }
+        .report-product-bar i { display: block; height: 100%; background: #2563eb; }
+        .report-table-scroll { max-height: 270px; overflow: auto; }
+        .report-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .report-table th { position: sticky; top: 0; padding: 8px 6px; background: #fff; color: #6b7280; text-align: left; font-weight: 600; }
+        .report-table td { padding: 9px 6px; border-top: 1px solid #e5e7eb; }
+        .report-table .text-right { text-align: right; }
+        .report-tooltip { position: fixed; z-index: 80; display: none; max-width: 280px; padding: 9px 11px; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; color: #374151; box-shadow: 0 8px 24px rgba(0,0,0,.14); font-size: 13px; line-height: 1.5; white-space: pre-line; pointer-events: none; }
+        @media (max-width: 900px) {
+            .report-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .report-chart-grid, .report-table-grid { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (max-width: 560px) {
+            .report-period-tab { padding: 8px 11px; font-size: 13px; }
+            .report-range { justify-content: stretch; }
+        }
+        body[data-rol="dependienta"] .dep-desktop-only { display: none !important; }
+        body[data-rol="dependienta"] {
+            background: #d6d3f3;
+            color: #0a0a12;
+            font-family: Inter, system-ui, sans-serif;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            height: 100dvh;
+            min-height: 0;
+        }
+        body[data-rol="dependienta"] > header { display: none; }
+        body[data-rol="dependienta"] #depPhoneFrame {
+            display: flex;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+        }
+        body[data-rol="dependienta"] #depMobileApp {
+            display: flex;
+            flex-direction: column;
+            background: #f7f6fe;
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            overflow: hidden;
+        }
+        body[data-rol="dependienta"] #depMainScroll {
+            flex: 1 1 0%;
+            min-height: 0;
+            overflow-y: auto;
+            padding-bottom: 9rem;
+        }
+        body[data-rol="dependienta"] #depBottomNav {
+            position: fixed;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 30;
+            display: flex;
+            align-items: center;
+            justify-content: space-around;
+            min-height: 68px;
+            padding-bottom: max(.5rem, env(safe-area-inset-bottom));
+        }
+        body[data-rol="dependienta"] #depFloatingSaleBar {
+            position: fixed;
+            right: 14px;
+            left: 14px;
+            bottom: calc(76px + env(safe-area-inset-bottom));
+        }
+        body[data-rol="dependienta"] #depFloatingVoucher {
+            bottom: calc(144px + env(safe-area-inset-bottom));
+        }
+        body[data-rol="dependienta"] .bg-brand { background-color: #2b1fc4; }
+        body[data-rol="dependienta"] .text-brand { color: #2b1fc4; }
+        body[data-rol="dependienta"] .bg-brandLight { background-color: #ecebfb; }
+        body[data-rol="dependienta"] .bg-brandChip { background-color: #e2e0f8; }
+        body[data-rol="dependienta"] .text-brandMuted { color: #4a4690; }
+        body[data-rol="dependienta"] .bg-brandBg { background-color: #f7f6fe; }
+        body[data-rol="dependienta"] [class~="bg-brandBg/95"] { background-color: rgba(247, 246, 254, .95); }
+        body[data-rol="dependienta"] .text-brandDark { color: #0a0a12; }
+        body[data-rol="dependienta"] [class~="border-brand/10"] { border-color: rgba(43, 31, 196, .1); }
+        body[data-rol="dependienta"] [class~="border-brand/15"] { border-color: rgba(43, 31, 196, .15); }
+        body[data-rol="dependienta"] [class~="border-brand/20"] { border-color: rgba(43, 31, 196, .2); }
+        body[data-rol="dependienta"] [class~="bg-brand/15"] { background-color: rgba(43, 31, 196, .15); }
+        body[data-rol="dependienta"] #toastContainer {
+            top: auto;
+            right: auto;
+            left: 50%;
+            bottom: 7rem;
+            transform: translateX(-50%);
+        }
+        body[data-rol="dependienta"] #toastContainer > div { background: #0a0a12; border-color: #0a0a12; }
+        body[data-rol="dependienta"] #modalVenta {
+            align-items: flex-end;
+            justify-content: center;
+            padding: 0;
+            background: rgba(10, 8, 40, .52);
+            backdrop-filter: blur(1px);
+        }
+        body[data-rol="dependienta"] #modalVenta > div {
+            width: 100%;
+            max-width: 404px;
+            max-height: 88vh;
+            border-radius: 28px 28px 0 0;
+            background: #f7f6fe;
+            border: 0;
+        }
+        body[data-rol="dependienta"] #modalVenta > div > div:first-child {
+            background: #f7f6fe;
+            color: #0a0a12;
+            border-bottom: 1px solid rgba(43, 31, 196, .12);
+        }
+        body[data-rol="dependienta"] #modalVenta > div > div:first-child span { color: #0a0a12; }
+        body[data-rol="dependienta"] #modalVenta > div > div:first-child button {
+            color: #4a4690;
+        }
+        body[data-rol="dependienta"] #modalVenta #ventaGuardar { background: #2b1fc4; }
+        body[data-rol="dependienta"] #modalVenta #ventaTotal { color: #2b1fc4; }
+        body[data-rol="dependienta"] #ventaProductos { display: none; }
+        body[data-rol="dependienta"] #modalVenta #pagoEfectivo,
+        body[data-rol="dependienta"] #modalVenta #pagoTransferencia { border-color: rgba(43, 31, 196, .2); }
+        body[data-rol="dependienta"] #modalVenta #pagoEfectivo.bg-brand-50,
+        body[data-rol="dependienta"] #modalVenta #pagoTransferencia.bg-brand-50 {
+            background: #ecebfb;
+            border-color: #2b1fc4;
+            color: #2b1fc4;
+        }
+        @media (min-width: 640px) {
+            body[data-rol="dependienta"] #depPhoneFrame {
+                width: 404px;
+                height: 836px;
+                max-height: 96vh;
+                border-radius: 52px;
+                padding: 10px;
+                box-shadow: 0 30px 60px rgba(18, 10, 80, .35);
+            }
+            body[data-rol="dependienta"] #depMobileApp { border-radius: 42px; }
+            body[data-rol="dependienta"] #depBottomNav,
+            body[data-rol="dependienta"] #depFloatingSaleBar { position: absolute; }
+            body[data-rol="dependienta"] #depFloatingSaleBar { right: 14px; left: 14px; }
+            body[data-rol="dependienta"] #modalVenta > div {
+                border-radius: 28px;
+                margin-bottom: max(2vh, calc((100vh - 836px) / 2));
+            }
+        }
+    </style>
+</head>
+
+<body class="h-screen flex flex-col bg-slate-100 text-slate-800 overflow-hidden select-none" data-rol="{{ rol }}" data-hoy="{{ hoy }}">
+
+    <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <header class="bg-brand-900 text-white flex items-center justify-between px-4 py-2.5 shadow-lg shrink-0 z-20 border-b border-brand-800">
+        <div class="flex items-center space-x-3">
+            <div class="bg-brand-600/30 border border-brand-500/40 p-2 rounded-xl backdrop-blur-sm flex items-center justify-center shadow-inner">
+                <i data-lucide="layout-grid" class="w-6 h-6 text-brand-300"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-bold text-base tracking-tight leading-none text-white">IPV Meriendas</h1>
+                    <span class="bg-brand-500/30 text-brand-200 border border-brand-400/30 text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">{{ rol_texto }}</span>
+                </div>
+                <p class="text-[11px] text-brand-200/80 font-normal mt-0.5">Inventario de Precio de Venta · Control diario de meriendas</p>
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-2">
+            <span class="hidden md:flex items-center gap-1.5 text-brand-200 text-xs font-medium mr-1">
+                <i data-lucide="user" class="w-4 h-4 text-brand-300"></i>{{ request.user.get_username }}
+            </span>
+            <span class="hidden sm:flex items-center gap-1.5 text-brand-100 text-xs font-semibold mr-1">
+                <i data-lucide="calendar-days" class="w-4 h-4 text-brand-300"></i>
+                <span>Turno: <span id="fechaTurnoHeader">{{ ipv.fecha }}</span></span>
+            </span>
+            <span id="turnoEstadoHeader" class="hidden md:inline-flex text-[11px] font-semibold px-2 py-1 rounded-full bg-white/10 text-brand-100"></span>
+            {% if rol == 'economico' %}
+            <button id="btnAbrirTurno" onclick="abrirTurno()" class="inline-flex bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs px-3 py-1.5 rounded-lg items-center gap-1.5 transition shadow-md">
+                <i data-lucide="play" class="w-4 h-4"></i><span>Abrir turno</span>
+            </button>
+            <button id="btnCerrarTurno" onclick="prepararCierreTurno()" class="hidden inline-flex bg-amber-500 hover:bg-amber-400 text-white font-semibold text-xs px-3 py-1.5 rounded-lg items-center gap-1.5 transition shadow-md">
+                <i data-lucide="lock" class="w-4 h-4"></i><span>Cerrar turno</span>
+            </button>
+            <button onclick="exportarExcel()" class="bg-brand-800/80 hover:bg-brand-700 text-brand-100 border border-brand-700 text-xs font-medium px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition shadow-sm">
+                <i data-lucide="download" class="w-4 h-4 text-brand-300"></i>
+                <span class="hidden sm:inline">Exportar .XLSX</span>
+            </button>
+            <button onclick="abrirProducto()" class="bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 transition shadow-md hover:shadow-brand-500/20">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                <span>Nuevo Producto</span>
+            </button>
+            {% endif %}
+            <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit" title="Cerrar sesión" class="bg-brand-800/80 hover:bg-brand-700 text-brand-100 border border-brand-700 text-xs font-medium px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition shadow-sm">
+                    <i data-lucide="log-out" class="w-4 h-4 text-brand-300"></i>
+                    <span class="hidden sm:inline">Salir</span>
+                </button>
+            </form>
+        </div>
+    </header>
+
+    <div class="bg-white border-b border-slate-200 shrink-0 z-10 shadow-sm dep-desktop-only">
+        <div class="flex border-b border-slate-200 px-4 bg-slate-50 text-xs font-medium text-slate-600">
+            <button onclick="switchRibbonTab('inicio')" id="tab-inicio" class="ribbon-tab px-4 py-2 border-b-2 border-brand-600 font-semibold text-brand-700 bg-white">Inicio</button>
+            <button onclick="switchRibbonTab('fecha')" id="tab-fecha" class="ribbon-tab px-4 py-2 border-b-2 border-transparent hover:text-slate-900">Fecha & Vistas</button>
+            <button onclick="switchRibbonTab('herramientas')" id="tab-herramientas" class="ribbon-tab px-4 py-2 border-b-2 border-transparent hover:text-slate-900">Herramientas</button>
+            {% if rol == 'economico' or rol == 'presidencia' %}
+            <button onclick="abrirReportes()" id="tab-reportes" class="ribbon-tab px-4 py-2 border-b-2 border-transparent hover:text-slate-900 flex items-center gap-1.5">
+                <i data-lucide="chart-no-axes-combined" class="w-3.5 h-3.5"></i>Reportes
+            </button>
+            {% endif %}
+            {% if rol == 'presidencia' %}
+            <button onclick="abrirAdministracionUsuarios()" id="tab-usuarios" class="ribbon-tab px-4 py-2 border-b-2 border-transparent hover:text-slate-900 flex items-center gap-1.5">
+                <i data-lucide="users" class="w-3.5 h-3.5"></i>Usuarios
+            </button>
+            {% endif %}
+        </div>
+
+        <div id="ribbonActions" class="p-2 px-4 flex items-center justify-between text-xs text-slate-700 overflow-x-auto no-scrollbar gap-6">
+            <div id="panel-inicio" class="ribbon-panel flex items-center space-x-3 divide-x divide-slate-200">
+                <div class="flex items-center space-x-1 pr-3">
+                    {% if rol == 'economico' %}
+                    <button id="btnEntrada" onclick="abrirMovimiento('entrada')" class="px-2.5 py-1.5 hover:bg-brand-50 hover:text-brand-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="package-plus" class="w-4 h-4 text-brand-600"></i>
+                        <span>Registrar Entrada</span>
+                    </button>
+                    <button id="btnGasto" onclick="abrirMovimiento('gasto')" class="px-2.5 py-1.5 hover:bg-amber-50 hover:text-amber-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="package-minus" class="w-4 h-4 text-amber-600"></i>
+                        <span>Registrar Gasto</span>
+                    </button>
+                    {% endif %}
+                    {% if rol != 'presidencia' %}
+                    <button id="btnVentaRibbon" onclick="abrirVenta()" class="px-2.5 py-1.5 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="shopping-cart" class="w-4 h-4 text-emerald-600"></i>
+                        <span>Registrar Venta</span>
+                    </button>
+                    {% endif %}
+                </div>
+                <div class="flex items-center space-x-1 pl-3">
+                    <button onclick="abrirMovimientos()" class="px-2.5 py-1.5 hover:bg-brand-50 hover:text-brand-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="list" class="w-4 h-4 text-brand-600"></i>
+                        <span>Movimientos del Día</span>
+                    </button>
+                    <button onclick="refrescar(false)" class="px-2.5 py-1.5 hover:bg-amber-50 hover:text-amber-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="refresh-cw" class="w-4 h-4 text-amber-600"></i>
+                        <span>Actualizar</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="panel-fecha" class="ribbon-panel hidden flex items-center space-x-3 divide-x divide-slate-200">
+                <div class="flex items-center space-x-2 pr-3">
+                    <button onclick="moverFecha(-1)" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="chevron-left" class="w-4 h-4 text-brand-600"></i>
+                        <span>Día anterior</span>
+                    </button>
+                    <input type="date" id="fechaInput" max="{{ hoy }}" class="bg-slate-100 border border-slate-300 text-slate-700 rounded-lg px-2 py-1 outline-none focus:border-brand-500 font-medium">
+                    <button onclick="moverFecha(1)" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <span>Día siguiente</span>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-brand-600"></i>
+                    </button>
+                </div>
+                <div class="flex items-center space-x-2 pl-3">
+                    <button onclick="irAFecha(document.body.dataset.hoy)" class="px-2.5 py-1.5 bg-brand-50 hover:bg-brand-100 text-brand-700 rounded-lg flex items-center gap-1.5 transition font-semibold border border-brand-200 whitespace-nowrap">
+                        <i data-lucide="calendar-check" class="w-4 h-4 text-brand-600"></i>
+                        <span>Ir a Hoy</span>
+                    </button>
+                    <span id="fechaTexto" class="text-slate-500 font-medium capitalize whitespace-nowrap"></span>
+                    <span id="soloLectura" class="hidden bg-amber-100 text-amber-800 font-bold text-[10px] px-2.5 py-0.5 rounded-full border border-amber-200 whitespace-nowrap">Solo lectura</span>
+                </div>
+            </div>
+
+            <div id="panel-herramientas" class="ribbon-panel hidden flex items-center space-x-2">
+                <button onclick="exportarExcel()" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                    <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+                    <span>Exportar a Excel</span>
+                </button>
+                {% if rol == 'economico' or rol == 'presidencia' %}
+                <button type="button" onclick="abrirModal('modalImportarVouchers')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                    <i data-lucide="ticket" class="w-4 h-4 text-brand-600"></i>
+                    <span>Cargar vouchers CSV</span>
+                </button>
+                {% endif %}
+                <button onclick="window.print()" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                    <i data-lucide="printer" class="w-4 h-4 text-brand-600"></i>
+                    <span>Imprimir</span>
+                </button>
+            </div>
+
+            <div id="ipvSearchBox" class="relative w-64 shrink-0">
+                <i data-lucide="search" class="w-4 h-4 absolute left-2.5 top-2.5 text-slate-400"></i>
+                <input type="text" id="searchInput" placeholder="Buscar producto..." class="w-full bg-slate-100 border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-xs focus:ring-2 focus:ring-brand-500 focus:bg-white outline-none transition font-medium">
+            </div>
+        </div>
+    </div>
+
+    {% if rol == 'economico' or rol == 'presidencia' %}
+    <main id="reportesVista" class="hidden flex-1 min-h-0 overflow-y-auto bg-slate-100 p-4 sm:p-6">
+        <div class="reportes-container space-y-4">
+            <section class="bg-white border border-slate-200 rounded-xl p-4">
+                <header class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-900">Reportes de ventas</h2>
+                    <p id="reportPeriodo" class="text-xs text-slate-500 mt-1"></p>
+                </div>
+                <button type="button" onclick="window.print()" class="px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50">Imprimir reporte</button>
+                </header>
+                <div class="mt-4 flex flex-col items-center gap-2">
+                    <div id="reportPeriodTabs" class="report-period-tabs" role="tablist" aria-label="Período del reporte">
+                        <button type="button" class="report-period-tab active" data-report-period="day" role="tab" aria-selected="true">Hoy</button>
+                        <button type="button" class="report-period-tab" data-report-period="week" role="tab" aria-selected="false">Semana</button>
+                        <button type="button" class="report-period-tab" data-report-period="month" role="tab" aria-selected="false">Mes</button>
+                        <button type="button" class="report-period-tab" data-report-period="year" role="tab" aria-selected="false">Año</button>
+                        <button type="button" class="report-period-tab" data-report-period="range" role="tab" aria-selected="false">Rango</button>
+                    </div>
+                    <div id="reportRange" class="report-range hidden">
+                        <input type="date" id="reportDesde" max="{{ hoy }}" value="{{ hoy }}" aria-label="Fecha desde">
+                        <span class="text-slate-500">–</span>
+                        <input type="date" id="reportHasta" max="{{ hoy }}" value="{{ hoy }}" aria-label="Fecha hasta">
+                    </div>
+                </div>
+            </section>
+            <p id="reportError" class="hidden bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-800"></p>
+            <p id="reportEmpty" class="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">Cargando reporte...</p>
+            <section id="reportResultado" class="hidden space-y-4">
+                <div id="reportKpis" class="report-kpis"></div>
+                <div class="report-chart-grid">
+                    <section class="report-box"><h3>Ventas y unidades</h3><div id="reportSalesChart" class="report-chart-area"></div></section>
+                    <section class="report-box"><h3>Ventas por tipo de pago</h3><div id="reportPaymentChart" class="report-chart-area"></div></section>
+                    <section class="report-box"><h3>Productos más vendidos (unidades)</h3><div id="reportTopProducts" class="report-chart-area"></div></section>
+                </div>
+                <div class="report-table-grid">
+                    <section class="report-box"><h3>Ventas por producto</h3><div id="reportProductTable" class="report-table-scroll"></div></section>
+                    <section class="report-box"><h3>Últimas ventas</h3><div id="reportSalesTable" class="report-table-scroll"></div></section>
+                </div>
+                <section class="report-box">
+                    <h3>Comprobantes de transferencia</h3>
+                    <p class="text-xs text-slate-500 mb-3">Abre cada imagen para imprimirla desde el navegador.</p>
+                    <div id="reportReceipts" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+                </section>
+            </section>
+        </div>
+        <div id="reportTooltip" class="report-tooltip" role="tooltip" aria-hidden="true"></div>
+    </main>
+    {% endif %}
+
+    {% if rol == 'presidencia' %}
+    <main id="usuariosVista" class="hidden flex-1 min-h-0 overflow-y-auto bg-slate-100 p-4 sm:p-6">
+        <div class="reportes-container space-y-4">
+            <section class="bg-white border border-slate-200 rounded-xl p-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-900">Administración de usuarios</h2>
+                        <p class="text-xs text-slate-500 mt-1">Consulta las cuentas del sistema, asigna roles y restablece contraseñas.</p>
+                    </div>
+                    <button type="button" onclick="abrirFormularioUsuario()" class="px-3 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-semibold flex items-center gap-2">
+                        <i data-lucide="user-plus" class="w-4 h-4"></i>Crear usuario
+                    </button>
+                </div>
+            </section>
+            <p id="usuariosError" class="hidden bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-800"></p>
+            <section class="bg-white border border-slate-200 rounded-xl p-4">
+                <div id="usuariosTabla" class="overflow-x-auto text-sm">Cargando usuarios...</div>
+            </section>
+        </div>
+    </main>
+    {% endif %}
+
+    <div id="formulaBarSection" class="bg-white border-b border-slate-200 px-4 py-1.5 flex items-center space-x-3 text-xs font-mono shrink-0 dep-desktop-only">
+        <div class="flex items-center gap-1 bg-slate-100 border border-slate-300 rounded-md px-2.5 py-1 min-w-[70px] justify-center font-bold text-brand-900" id="cellAddress">
+            <i data-lucide="grid" class="w-3.5 h-3.5 text-brand-500"></i>
+            <span id="activeCellLabel">A1</span>
+        </div>
+        <div class="text-brand-600 font-sans font-bold italic text-sm select-none">fx</div>
+        <div class="flex-1 relative flex items-center">
+            <input type="text" id="formulaBar" readonly placeholder="Selecciona una celda para ver su fórmula..." class="w-full bg-slate-50 border border-slate-300 rounded-md px-3 py-1 text-slate-800 outline-none focus:border-brand-500 focus:bg-white focus:ring-1 focus:ring-brand-500 font-mono transition">
+            <button onclick="commitFormulaEdit()" title="Confirmar edición (Enter)" class="absolute right-1.5 text-slate-400 hover:text-brand-600 p-0.5 rounded">
+                <i data-lucide="check" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </div>
+
+    <div id="ipvKpis" class="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-slate-100/80 border-b border-slate-200 shrink-0 dep-desktop-only">
+        <div class="bg-white p-3 rounded-xl border border-slate-200/80 flex items-center justify-between hover:border-brand-300 transition">
+            <div>
+                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Importe Total</p>
+                <h3 class="text-xl font-extrabold text-brand-700 mt-0.5" id="kpiImporte">0 CUP</h3>
+                <p class="text-[10px] text-slate-500 mt-0.5" id="kpiUnidades">0 unidades vendidas</p>
+            </div>
+            <div class="bg-indigo-50 p-2.5 rounded-xl text-indigo-600 border border-indigo-100">
+                <i data-lucide="dollar-sign" class="w-5 h-5"></i>
+            </div>
+        </div>
+
+        <div class="bg-white p-3 rounded-xl border border-slate-200/80 flex items-center justify-between hover:border-brand-300 transition">
+            <div>
+                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Efectivo</p>
+                <h3 class="text-xl font-extrabold text-slate-800 mt-0.5" id="kpiEfectivo">0 CUP</h3>
+                <p class="text-[10px] text-emerald-600 mt-0.5 flex items-center gap-0.5 font-medium">
+                    <i data-lucide="trending-up" class="w-3 h-3"></i> Cobrado en caja
+                </p>
+            </div>
+            <div class="bg-emerald-50 p-2.5 rounded-xl text-emerald-600 border border-emerald-100">
+                <i data-lucide="banknote" class="w-5 h-5"></i>
+            </div>
+        </div>
+
+        <div class="bg-white p-3 rounded-xl border border-slate-200/80 flex items-center justify-between hover:border-brand-300 transition">
+            <div>
+                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Transferencia</p>
+                <h3 class="text-xl font-extrabold text-slate-800 mt-0.5" id="kpiTransferencia">0 CUP</h3>
+                <p class="text-[10px] text-slate-500 mt-0.5">Cobrado por banco</p>
+            </div>
+            <div class="bg-blue-50 p-2.5 rounded-xl text-blue-600 border border-blue-100">
+                <i data-lucide="smartphone" class="w-5 h-5"></i>
+            </div>
+        </div>
+
+        <div class="bg-white p-3 rounded-xl border border-slate-200/80 flex items-center justify-between hover:border-amber-300 transition">
+            <div>
+                <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Alertas Reabastecer</p>
+                <h3 class="text-xl font-extrabold text-amber-600 mt-0.5" id="kpiAgotados">0</h3>
+                <p class="text-[10px] text-amber-700 mt-0.5 font-medium" id="kpiAgotadosTexto">0 Agotados</p>
+            </div>
+            <div class="bg-amber-50 p-2.5 rounded-xl text-amber-600 border border-amber-100">
+                <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+            </div>
+        </div>
+    </div>
+
+    <main class="flex-1 overflow-auto bg-white relative no-scrollbar dep-desktop-only" id="gridContainer">
+        <table class="excel-table w-full text-left font-sans text-xs min-w-[1100px]">
+            <thead class="sticky top-0 bg-slate-100 z-10 text-slate-600 select-none">
+                <tr class="bg-slate-200/80 text-[10px] text-center font-mono font-semibold text-slate-500 divide-x divide-slate-300">
+                    <th class="w-14 py-1 bg-slate-300/70"></th>
+                    <th class="w-10">#</th>
+                    <th class="w-64">A</th>
+                    <th class="w-24">B</th>
+                    <th class="w-28">C</th>
+                    <th class="w-28">D</th>
+                    <th class="w-32">E</th>
+                    <th class="w-28">F</th>
+                    <th class="w-28">G</th>
+                    <th class="w-28">H</th>
+                    <th class="w-32">I</th>
+                    <th class="w-36">J</th>
+                    <th class="w-20">K</th>
+                </tr>
+
+                <tr class="bg-slate-100 divide-x divide-slate-200 border-b border-slate-300 text-slate-700 font-semibold">
+                    <th class="p-2 text-center bg-slate-200/50">
+                        <i data-lucide="image" class="w-4 h-4 text-slate-400 mx-auto"></i>
+                    </th>
+                    <th class="p-2 text-center font-mono text-slate-400 bg-slate-100">ID</th>
+                    <th class="p-2 cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('nombre')">
+                        <div class="flex items-center justify-between"><span>Producto</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('unidad')">
+                        <div class="flex items-center justify-between"><span>U/M</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('inicial')">
+                        <div class="flex items-center justify-end gap-1"><span>Cant. Inicial</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('entradas')">
+                        <div class="flex items-center justify-end gap-1"><span>Entradas</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right bg-blue-50/80 text-brand-900 cursor-pointer hover:bg-blue-100/80 transition" onclick="sortTable('existencia')">
+                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Existencia (=C+D)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('gastos')">
+                        <div class="flex items-center justify-end gap-1"><span>Gastos</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right bg-blue-50/80 text-brand-900 cursor-pointer hover:bg-blue-100/80 transition" onclick="sortTable('final')">
+                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Cant. Final</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('ventas')">
+                        <div class="flex items-center justify-end gap-1"><span>Ventas</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('precio')">
+                        <div class="flex items-center justify-end gap-1"><span>P. Unit. (CUP)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right bg-blue-50/80 text-brand-900 cursor-pointer hover:bg-blue-100/80 transition" onclick="sortTable('importe')">
+                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Importe (=H*I)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
+                    </th>
+                    <th class="p-2 text-center">Acciones</th>
+                </tr>
+            </thead>
+
+            <tbody id="ipvBody" class="divide-y divide-slate-200 bg-white">
+                <!-- Se llena mediante JavaScript -->
+            </tbody>
+            <tfoot id="ipvFoot" class="sticky bottom-0 z-10"></tfoot>
+        </table>
+    </main>
+
+    <footer id="ipvStatusBar" class="bg-slate-200 border-t border-slate-300 px-4 py-1.5 flex items-center justify-between text-xs text-slate-600 shrink-0 select-none dep-desktop-only">
+        <div class="flex items-center space-x-1">
+            <button class="bg-white border-t-2 border-brand-600 text-brand-900 font-bold px-4 py-1 rounded-t flex items-center gap-2">
+                <i data-lucide="sheet" class="w-3.5 h-3.5 text-brand-600"></i>
+                <span id="hojaNombre">IPV</span>
+            </button>
+        </div>
+
+        <div class="flex items-center space-x-6 font-mono text-[11px] text-slate-700">
+            <div>
+                <span class="text-slate-400">Recuento:</span>
+                <span id="statusCount" class="font-bold text-slate-900">0</span>
+            </div>
+            <div>
+                <span class="text-slate-400">Unidades vendidas:</span>
+                <span id="statusUnidades" class="font-bold text-slate-900">0</span>
+            </div>
+            <div class="bg-brand-100/70 text-brand-900 px-2.5 py-0.5 rounded border border-brand-200 font-sans font-semibold">
+                Suma Total: <span id="statusSuma" class="font-mono font-bold">0 CUP</span>
+            </div>
+            <div class="hidden md:flex items-center gap-1.5 text-emerald-700 font-sans font-medium">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                Sincronización en vivo
+            </div>
+        </div>
+    </footer>
+
+    {% if rol == 'dependienta' %}
+    <div id="depPhoneFrame" class="hidden w-full h-screen sm:w-[404px] sm:h-[836px] sm:max-h-[96vh] bg-[#1c1b1a] sm:rounded-[52px] sm:p-[10px] sm:shadow-[0_30px_60px_rgba(18,10,80,0.35)] flex-col">
+        <div id="depMobileApp" class="relative flex-1 w-full h-full bg-brandBg sm:rounded-[42px] overflow-hidden flex-col">
+            <div class="hidden sm:flex justify-between items-center px-7 pt-3.5 h-[44px] text-sm font-semibold text-brandDark relative shrink-0 select-none">
+                <span id="depClock">12:19</span>
+                <div class="absolute left-1/2 top-2.5 -translate-x-1/2 w-[104px] h-[28px] bg-black rounded-full"></div>
+                <div class="flex items-center gap-1.5 text-[11px]">
+                    <span>▂▄▆</span><span>5G</span>
+                    <span class="inline-block w-4 h-2.5 border border-brandDark rounded-[3px] p-[1px]"><span class="block w-full h-full bg-brandDark rounded-[1px]"></span></span>
+                </div>
+            </div>
+
+            <main id="depMainScroll" class="flex-1 overflow-y-auto px-4 pt-4 sm:pt-3 pb-36 no-scrollbar">
+                <section id="depViewCatalog">
+                    <header class="flex items-center justify-between gap-3 mb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-2xl bg-brand text-white flex items-center justify-center shadow-sm shrink-0">
+                                <i data-lucide="store" class="w-6 h-6"></i>
+                            </div>
+                            <div>
+                                <span class="text-xs font-medium text-brandMuted block">Modo Dependienta · Caja 01</span>
+                                <h1 class="font-serif text-[22px] leading-tight text-brandDark font-medium">BinarIA S.U.R.L.</h1>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button id="depClearSale" onclick="limpiarCarritoDependienta()" class="hidden text-[11px] font-semibold text-rose-600 bg-rose-100 px-2.5 py-2 rounded-xl transition">Limpiar</button>
+                            <button onclick="refrescar(false)" aria-label="Actualizar catálogo" class="w-9 h-9 rounded-xl bg-white border border-brand/15 text-brand flex items-center justify-center shadow-sm">
+                                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                            </button>
+                            <form method="post" action="{% url 'logout' %}">
+                                {% csrf_token %}
+                                <button type="submit" title="Cerrar sesión" aria-label="Cerrar sesión" class="w-9 h-9 rounded-xl bg-white border border-brand/15 text-brandMuted flex items-center justify-center shadow-sm">
+                                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </header>
+
+                    <p id="depTurnoEstado" class="text-[11px] font-semibold mb-3 text-brandMuted">Consultando estado del turno...</p>
+                    <div class="relative mb-3">
+                        <i data-lucide="search" class="w-4 h-4 text-brandMuted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input id="depSearchInput" type="search" placeholder="Buscar producto en el catálogo..."
+                            class="w-full bg-white border border-brand/15 rounded-2xl pl-10 pr-4 py-2.5 text-sm text-brandDark placeholder:text-brandMuted/60 focus:outline-none focus:border-brand transition">
+                    </div>
+                    <div id="depCategoryChips" class="flex gap-2 overflow-x-auto pb-2 mb-3 no-scrollbar"></div>
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h2 id="depCatalogHeading" class="text-sm font-semibold text-brandDark">Catálogo disponible</h2>
+                        <span id="depCatalogCount" class="text-xs text-brandMuted font-medium"></span>
+                    </div>
+                    <div id="depProductCards" class="grid grid-cols-2 gap-3"></div>
+                </section>
+
+                <section id="depViewSales" class="hidden">
+                    <header class="mb-4">
+                        <span class="text-xs font-medium text-brandMuted block">Historial y corte diario</span>
+                        <h1 class="font-serif text-[24px] leading-tight text-brandDark font-medium">Ventas por fecha</h1>
+                    </header>
+                    <div class="bg-white border border-brand/15 rounded-2xl p-3.5 mb-4 shadow-sm">
+                        <label for="depFechaInput" class="block text-xs font-semibold text-brandMuted uppercase tracking-wider mb-1.5">Fecha seleccionada</label>
+                        <div class="flex items-center gap-2">
+                            <input type="date" id="depFechaInput" max="{{ hoy }}" value="{{ ipv.fecha }}"
+                                class="flex-1 min-w-0 bg-brandBg border border-brand/20 rounded-xl px-3 py-2 text-sm font-semibold text-brandDark focus:outline-none focus:border-brand">
+                            <button onclick="irAFecha(document.body.dataset.hoy)" class="px-3.5 py-2 rounded-xl bg-brandChip text-brand text-xs font-semibold transition">Hoy</button>
+                        </div>
+                    </div>
+                    <div id="depSalesSummary" class="grid grid-cols-3 gap-2 mb-4"></div>
+                    <div id="depSalesMethodFilter" class="flex gap-1.5 mb-3">
+                        <button data-mf="ALL" class="dep-mf-btn flex-1 py-1.5 rounded-xl text-xs font-semibold bg-brand text-white transition">Todas</button>
+                        <button data-mf="efectivo" class="dep-mf-btn flex-1 py-1.5 rounded-xl text-xs font-semibold bg-brandChip text-brandMuted transition">Efectivo</button>
+                        <button data-mf="transferencia" class="dep-mf-btn flex-1 py-1.5 rounded-xl text-xs font-semibold bg-brandChip text-brandMuted transition">Transferencia</button>
+                    </div>
+                    <div id="depSalesList" class="space-y-3">
+                        <p class="text-sm text-brandMuted text-center py-5">Cargando ventas...</p>
+                    </div>
+                    <section class="mt-5">
+                        <div class="flex items-center justify-between mb-2">
+                            <h2 class="text-sm font-semibold text-brandDark">Vouchers consumidos</h2>
+                            <span id="depVouchersCount" class="text-xs text-brandMuted font-medium">0</span>
+                        </div>
+                        <div id="depVouchersList" class="space-y-2">
+                            <p class="text-xs text-brandMuted text-center py-3">No hay vouchers consumidos en esta fecha.</p>
+                        </div>
+                    </section>
+                </section>
+
+                <section id="depViewCart" class="hidden">
+                    <header class="mb-4">
+                        <span class="text-xs font-medium text-brandMuted block">Tu pedido</span>
+                        <h1 class="font-serif text-[24px] leading-tight text-brandDark font-medium">Carrito</h1>
+                    </header>
+                    <div id="depCartProducts" class="space-y-3"></div>
+                    <div id="depCartSummary" class="hidden bg-white border border-brand/15 rounded-2xl p-4 mt-4 shadow-sm"></div>
+                    <div id="depCartActions" class="hidden grid grid-cols-2 gap-3 mt-4">
+                        <button onclick="switchDependientaTab('catalog')" class="py-3 rounded-xl bg-brandChip text-brand font-semibold text-sm">Seguir agregando</button>
+                        <button onclick="abrirVenta()" class="py-3 rounded-xl bg-brand text-white font-semibold text-sm">Continuar al cobro</button>
+                    </div>
+                </section>
+            </main>
+
+            <button id="depFloatingSaleBar" onclick="switchDependientaTab('cart')" class="hidden absolute left-3.5 right-3.5 bottom-[76px] z-20 h-[56px] rounded-2xl bg-brand text-white px-4 flex items-center justify-between shadow-[0_8px_20px_rgba(43,31,196,0.38)] active:scale-[0.99] transition">
+                <div class="flex items-center gap-2.5">
+                    <span id="depBarItemCount" class="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center text-xs font-bold">0</span>
+                    <div class="text-left">
+                        <span class="block text-sm font-semibold leading-tight">Revisar y cobrar venta</span>
+                        <span id="depBarMethodLabel" class="block text-[11px] text-white/80">Pago: Efectivo</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span id="depBarTotal" class="text-base font-bold">0 CUP</span><span class="text-lg leading-none">›</span>
+                </div>
+            </button>
+            <button id="depFloatingVoucher" type="button" onclick="abrirVoucher()" class="absolute right-4 z-20 h-12 px-4 rounded-full bg-slate-900 text-white flex items-center gap-2 shadow-xl active:scale-95 transition">
+                <i data-lucide="ticket" class="w-5 h-5"></i><span class="text-xs font-bold">Generar voucher</span>
+            </button>
+
+            <nav id="depBottomNav" class="absolute bottom-0 left-0 right-0 z-30 bg-brandBg/95 backdrop-blur-md border-t border-brand/15 px-3 py-2 flex items-center justify-around shrink-0">
+                <button onclick="switchDependientaTab('catalog')" id="depNavCatalog" class="flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-brand font-semibold text-xs transition">
+                    <i data-lucide="layout-grid" class="w-5 h-5"></i><span>Catálogo / Venta</span>
+                </button>
+                <button onclick="switchDependientaTab('cart')" id="depNavCart" class="relative flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-brandMuted font-medium text-xs transition">
+                    <span class="relative"><i data-lucide="shopping-cart" class="w-5 h-5"></i><span id="depCartBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-brand text-white text-[10px] font-bold flex items-center justify-center">0</span></span>
+                    <span>Carrito</span>
+                </button>
+                <button onclick="switchDependientaTab('sales')" id="depNavSales" class="flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-brandMuted font-medium text-xs transition">
+                    <i data-lucide="calendar-days" class="w-5 h-5"></i><span>Ventas</span>
+                </button>
+            </nav>
+            <div id="depTicketBackdrop" class="hidden absolute inset-0 bg-[#0a0828]/50 z-40 flex items-end justify-center backdrop-blur-[1px]">
+                <div id="depTicketContent" class="w-full max-h-[88%] bg-brandBg rounded-t-[28px] p-5 overflow-y-auto shadow-2xl no-scrollbar"></div>
+            </div>
+            <div id="modalVoucher" class="hidden absolute inset-0 z-50 bg-[#0a0828]/50 backdrop-blur-sm items-end justify-center">
+                <section class="w-full max-h-[88%] overflow-y-auto bg-brandBg rounded-t-[28px] p-5 shadow-2xl">
+                    <header class="flex items-center justify-between mb-4">
+                        <div>
+                            <span class="text-[11px] font-semibold uppercase tracking-wider text-brandMuted">Acceso a internet</span>
+                            <h2 class="font-serif text-2xl text-brandDark">Generar voucher</h2>
+                        </div>
+                        <button type="button" onclick="cerrarModalVoucher()" class="w-9 h-9 rounded-full bg-brandChip text-brandDark font-bold">×</button>
+                    </header>
+                    <div id="voucherContenido" class="bg-white rounded-2xl border border-brand/15 p-4 text-center">
+                        <p class="text-sm text-brandMuted">Buscando un voucher disponible...</p>
+                    </div>
+                    <p class="text-[11px] text-brandMuted mt-3 text-center">Al pulsar “Consumir y entregar”, el código se retira de disponibles y queda registrado en las ventas de hoy.</p>
+                </section>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- MODAL: ENTRADA / GASTO -->
+    <div id="modalMov" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+            <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="package-plus" id="movIcono" class="w-5 h-5 text-brand-300"></i>
+                    <span id="movTitulo">Registrar Entrada</span>
+                </h3>
+                <button onclick="cerrarModal('modalMov')" class="text-slate-300 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form id="formMov" class="p-6 space-y-4 text-xs">
+                <input type="hidden" id="movTipo">
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Producto *</label>
+                    <select id="movProducto" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none bg-white"></select>
+                    <p id="movDisponible" class="hidden text-[11px] text-slate-500 mt-1 font-medium"></p>
+                </div>
+                <div class="grid grid-cols-1 gap-4">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Cantidad *</label>
+                        <input type="number" id="movCantidad" min="1" step="1" inputmode="numeric" required placeholder="0" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none font-mono">
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1" id="movNotaLabel">Nota (opcional)</label>
+                    <input type="text" id="movNota" maxlength="120" placeholder="Ej: cuenta casa, proveedor..." class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+                </div>
+                <div class="pt-4 border-t border-slate-200 flex justify-end space-x-3">
+                    <button type="button" onclick="cerrarModal('modalMov')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-100 font-semibold transition">Cancelar</button>
+                    <button type="submit" id="movGuardar" class="px-5 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 font-semibold shadow-md transition">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: VENTA -->
+    <div id="modalVenta" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+            <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="shopping-cart" class="w-5 h-5 text-brand-300"></i>
+                    <span>Registrar Venta</span>
+                </h3>
+                <button onclick="cerrarModal('modalVenta')" class="text-slate-300 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form id="formVenta" class="flex flex-col min-h-0 text-xs">
+                <div class="p-6 space-y-4 overflow-y-auto">
+                    <div id="ventaProductos">
+                        <label class="block font-semibold text-slate-700 mb-2">Productos vendidos</label>
+                        <div id="ventaLineas" class="space-y-2"></div>
+                    </div>
+
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-2">Forma de pago</label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <button type="button" id="pagoEfectivo" onclick="elegirPago('efectivo')" class="border-2 rounded-xl px-3 py-3 flex items-center justify-center gap-2 font-semibold transition">
+                                <i data-lucide="banknote" class="w-5 h-5"></i><span>Efectivo</span>
+                            </button>
+                            <button type="button" id="pagoTransferencia" onclick="elegirPago('transferencia')" class="border-2 rounded-xl px-3 py-3 flex items-center justify-center gap-2 font-semibold transition">
+                                <i data-lucide="smartphone" class="w-5 h-5"></i><span>Transferencia</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="ventaFotoBox" class="hidden bg-blue-50/60 border border-brand-200 rounded-xl p-3 space-y-2">
+                        <p class="font-semibold text-brand-900 flex items-center gap-1.5">
+                            <i data-lucide="camera" class="w-4 h-4 text-brand-600"></i>Foto de la transferencia
+                        </p>
+                        <input type="file" id="ventaFoto" accept="image/*" class="hidden">
+                        <div class="flex items-center gap-3">
+                            <button type="button" onclick="seleccionarFotoTransferencia()" class="px-3 py-2 bg-white border border-brand-300 hover:bg-brand-50 text-brand-700 rounded-lg font-semibold transition flex items-center gap-1.5">
+                                <i data-lucide="camera" class="w-4 h-4"></i><span id="ventaFotoBtnTexto">Seleccionar foto</span>
+                            </button>
+                            <img id="ventaFotoPrev" class="hidden w-16 h-16 object-cover rounded-lg border border-slate-200" alt="Vista previa">
+                        </div>
+                        <p class="text-[11px] text-slate-500">Para evitar fallos de memoria, toma la foto con la cámara del teléfono y luego selecciónala desde Galería. Se reducirá antes de adjuntarla.</p>
+                    </div>
+                </div>
+
+                <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                    <div>
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total a cobrar</p>
+                        <p class="text-lg font-extrabold text-brand-700" id="ventaTotal">0 CUP</p>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <button type="button" onclick="cerrarModal('modalVenta')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-100 font-semibold transition">Cancelar</button>
+                        <button type="submit" id="ventaGuardar" class="px-5 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-semibold shadow-md transition">Cobrar</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {% if rol == 'economico' %}
+    <div id="modalTurnoResumen" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+            <div class="bg-brand-900 text-white px-5 py-4 flex items-center justify-between">
+                <div>
+                    <h3 id="turnoResumenTitulo" class="font-bold flex items-center gap-2"><i data-lucide="clipboard-list" class="w-5 h-5"></i>Resumen del turno</h3>
+                    <p id="turnoResumenFecha" class="text-[11px] text-brand-200 mt-1"></p>
+                </div>
+                <button type="button" onclick="cerrarModal('modalTurnoResumen')" class="p-1 text-slate-300 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div id="turnoResumenContenido" class="p-5 space-y-3 max-h-[65vh] overflow-y-auto"></div>
+            <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+                <button type="button" onclick="cerrarModal('modalTurnoResumen')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold">Cancelar</button>
+                <button type="button" id="btnConfirmarAccionTurno" onclick="confirmarAccionTurno()" class="hidden px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: NUEVO PRODUCTO -->
+    <div id="modalProducto" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+            <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="package-plus" class="w-5 h-5 text-brand-300"></i>
+                    <span>Nuevo Producto</span>
+                </h3>
+                <button onclick="cerrarModal('modalProducto')" class="text-slate-300 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form id="formProducto" class="p-6 space-y-4 text-xs">
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Nombre *</label>
+                    <input type="text" id="prodNombre" required maxlength="80" placeholder="Ej: Refresco" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Unidad de medida</label>
+                        <input type="text" id="prodUnidad" maxlength="20" value="Unidad" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Precio (CUP) *</label>
+                        <input type="number" id="prodPrecio" required min="0" step="0.01" placeholder="0" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none font-mono">
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Foto (opcional)</label>
+                    <input type="file" id="prodFoto" accept="image/*" class="w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-brand-50 file:text-brand-700 file:font-semibold">
+                </div>
+                <div class="pt-4 border-t border-slate-200 flex justify-end space-x-3">
+                    <button type="button" onclick="cerrarModal('modalProducto')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-100 font-semibold transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 font-semibold shadow-md transition">Guardar Producto</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <input type="file" id="fotoProductoInput" accept="image/*" class="hidden">
+    {% endif %}
+
+    {% if rol == 'presidencia' %}
+    <div id="modalUsuario" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+            <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 id="usuarioModalTitulo" class="font-bold text-base">Crear usuario</h3>
+                <button type="button" onclick="cerrarModal('modalUsuario')" class="text-slate-300 hover:text-white p-1.5 rounded-lg">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form id="formUsuario" class="p-6 space-y-4 text-xs">
+                <input type="hidden" id="usuarioId">
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1" for="usuarioUsername">Usuario *</label>
+                    <input id="usuarioUsername" required maxlength="150" autocomplete="off" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1" for="usuarioNombre">Nombre completo</label>
+                    <input id="usuarioNombre" maxlength="150" autocomplete="name" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1" for="usuarioEmail">Correo electrónico</label>
+                    <input id="usuarioEmail" type="email" maxlength="254" autocomplete="email" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1" for="usuarioRol">Rol *</label>
+                    <select id="usuarioRol" required class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:border-brand-500">
+                        <option value="dependienta">Dependienta</option>
+                        <option value="economico">Económico</option>
+                        <option value="presidencia">Presidencia</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1" for="usuarioPassword">Contraseña <span id="usuarioPasswordHint">(obligatoria, mínimo 6 caracteres)</span></label>
+                    <input id="usuarioPassword" type="password" minlength="6" autocomplete="new-password" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
+                </div>
+                <label class="flex items-center gap-2 text-slate-700 font-medium">
+                    <input id="usuarioActivo" type="checkbox" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500" checked>
+                    Cuenta activa
+                </label>
+                <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+                    <button type="button" onclick="cerrarModal('modalUsuario')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold">Cancelar</button>
+                    <button type="submit" id="usuarioGuardar" class="px-5 py-2 bg-brand-600 text-white rounded-lg font-semibold">Guardar usuario</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if rol == 'economico' or rol == 'presidencia' %}
+    <div id="modalImportarVouchers" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
+            <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 class="font-bold text-base">Cargar vouchers desde CSV</h3>
+                <button type="button" onclick="cerrarModal('modalImportarVouchers')" class="text-slate-300 hover:text-white p-1.5 rounded-lg">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <form id="formImportarVouchers" class="p-6 space-y-4 text-xs">
+                <p class="text-slate-600">El archivo debe ser UTF-8 y tener una columna con un código por fila. Puedes usar el encabezado <code>codigo</code> o <code>code</code>.</p>
+                <input id="archivoVouchers" type="file" accept=".csv,text/csv" required class="w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-brand-50 file:text-brand-700 file:font-semibold">
+                <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+                    <button type="button" onclick="cerrarModal('modalImportarVouchers')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold">Cancelar</button>
+                    <button type="submit" id="btnImportarVouchers" class="px-5 py-2 bg-brand-600 text-white rounded-lg font-semibold">Importar códigos</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- VISOR DE IMAGEN -->
+    <div id="visorImagen" onclick="cerrarVisor()" class="fixed inset-0 bg-slate-900/85 z-[60] hidden items-center justify-center p-4">
+        <img id="visorImg" src="" alt="Foto" class="max-w-full max-h-full rounded-xl shadow-2xl">
+    </div>
+
+    <!-- PANEL LATERAL (ficha de producto / movimientos) -->
+    <div id="detailDrawerOverlay" onclick="cerrarDrawer()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden transition-opacity duration-300 opacity-0"></div>
+    <div id="detailDrawer" class="fixed top-0 right-0 bottom-0 w-full sm:w-96 md:w-[460px] bg-white z-50 shadow-2xl transform translate-x-full transition-transform duration-300 ease-in-out flex flex-col">
+        <div class="bg-brand-900 text-white px-5 py-4 flex items-center justify-between border-b border-brand-800 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <div class="bg-brand-800 p-1.5 rounded-lg border border-brand-700">
+                    <i data-lucide="package" id="drawerIcono" class="w-5 h-5 text-brand-300"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-sm leading-tight" id="drawerTitulo">Ficha del Producto</h3>
+                    <p class="text-[10px] text-brand-200" id="drawerSubtitulo"></p>
+                </div>
+            </div>
+            <button onclick="cerrarDrawer()" class="text-brand-200 hover:text-white p-1 rounded-lg hover:bg-white/10 transition">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-5 space-y-5" id="drawerContent"></div>
+
+        <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0 text-xs">
+            <div class="flex items-center gap-2" id="drawerAcciones"></div>
+            <button onclick="cerrarDrawer()" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-semibold transition shadow-sm">Cerrar Panel</button>
+        </div>
+    </div>
+
+    {{ ipv|json_script:"ipv-data" }}
+    {{ turno|json_script:"turno-data" }}
+    <script id="ipv-urls" type="application/json">{
+        "ipv": "{% url 'api_ipv' %}",
+        "movimientos": "{% url 'api_movimientos' %}",
+        "voucherDisponible": "{% url 'voucher_disponible' %}",
+        "consumirVoucher": "{% url 'consumir_voucher' %}",
+        "importarVouchers": "{% url 'importar_vouchers' %}",
+        "entrada": "{% url 'registrar_entrada' %}",
+        "gasto": "{% url 'registrar_gasto' %}",
+        "venta": "{% url 'registrar_venta' %}",
+        "abrirTurno": "{% url 'abrir_turno' %}",
+        "cerrarTurno": "{% url 'cerrar_turno' %}",
+        "eliminar": "{% url 'eliminar_movimiento' %}",
+        "reportes": "{% url 'api_reportes' %}",
+        "usuarios": "{% url 'api_usuarios' %}",
+        "gestionarUsuario": "{% url 'gestionar_usuario' %}",
+        "imprimirComprobante": "{% url 'imprimir_comprobante' 0 %}",
+        "nuevoProducto": "{% url 'nuevo_producto' %}",
+        "editarProducto": "{% url 'editar_producto' 0 %}",
+        "exportar": "{% url 'exportar' %}",
+        "login": "{% url 'login' %}"
+    }</script>
+    <script src="{% static 'ipv/js/ipv.js' %}"></script>
+</body>
+</html>

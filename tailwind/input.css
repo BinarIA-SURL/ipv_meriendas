@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { font-family: 'Inter', sans-serif; }
+
+/* Estilos de cuadrícula tipo Excel Pro */
+.excel-table { border-collapse: separate; border-spacing: 0; }
+.excel-table th, .excel-table td { border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+.excel-table tr:hover td { background-color: #f8fafc; }
+
+/* Enfoque e iluminación de celda activa */
+.cell-active { outline: 2px solid #2563eb !important; outline-offset: -2px; background-color: #eff6ff !important; z-index: 5; }
+
+/* Personalización de scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Animaciones */
+.toast-enter { animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+@keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+/* Permitir escribir en campos aunque el body use select-none */
+input, textarea, select { -webkit-user-select: text; user-select: text; }

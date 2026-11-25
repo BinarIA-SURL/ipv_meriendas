@@ -1,0 +1,451 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Iniciar sesión - Cibercafé</title>
+    <link rel="stylesheet" href="{% static 'ipv/css/fonts.css' %}">
+    <style>
+        :root {
+            color-scheme: light;
+            --bg: #f3f5f9;
+            --card: #fff;
+            --ink: #0f172a;
+            --ink-secondary: #334155;
+            --muted: #64748b;
+            --line: #e2e8f0;
+            --soft: #f8fafc;
+            --blue: #2563eb;
+            --red: #b91c1c;
+            --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 12px 36px rgba(15, 23, 42, .08);
+        }
+
+        * { box-sizing: border-box; margin: 0; }
+        html, body { min-height: 100%; }
+        body {
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--ink);
+            font: 15px/1.5 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+        }
+        .login-wrap { min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; }
+        .login-side {
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 48px 56px;
+            color: #fff;
+            background:
+                radial-gradient(900px 500px at 10% -10%, #3b82f6 0, transparent 60%),
+                radial-gradient(700px 500px at 110% 110%, #0ea5e9 0, transparent 55%),
+                linear-gradient(160deg, #1e3a8a, #172554);
+        }
+        .login-side::before {
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px);
+            background-size: 44px 44px;
+            mask-image: linear-gradient(180deg, #000, transparent 85%);
+            -webkit-mask-image: linear-gradient(180deg, #000, transparent 85%);
+            content: "";
+            pointer-events: none;
+        }
+        .login-side > * { position: relative; }
+        .login-brand { display: flex; align-items: center; gap: 12px; }
+        .login-logo {
+            display: grid;
+            width: 42px;
+            height: 42px;
+            flex: none;
+            place-items: center;
+            border: 1px solid rgba(255,255,255,.28);
+            border-radius: 13px;
+            background: rgba(255,255,255,.16);
+            backdrop-filter: blur(6px);
+        }
+        .login-brand b { display: block; font-size: 18px; letter-spacing: -.3px; line-height: 1.2; }
+        .login-brand small { display: block; color: #bfdbfe; font-size: 13px; }
+        .login-hero h2 { max-width: 460px; font-size: 38px; letter-spacing: -1.2px; line-height: 1.15; }
+        .login-hero > p { max-width: 440px; margin-top: 14px; color: #dbeafe; font-size: 16px; }
+        .login-features { display: grid; max-width: 460px; gap: 14px; margin-top: 32px; }
+        .login-feature {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 14px 16px;
+            border: 1px solid rgba(255,255,255,.18);
+            border-radius: 14px;
+            background: rgba(255,255,255,.1);
+            backdrop-filter: blur(6px);
+        }
+        .login-feature-icon {
+            display: grid;
+            width: 40px;
+            height: 40px;
+            flex: none;
+            place-items: center;
+            border-radius: 12px;
+            background: rgba(255,255,255,.18);
+        }
+        .login-feature b { display: block; font-size: 15px; }
+        .login-feature span { color: #cfe1ff; font-size: 13px; }
+        .login-copy { color: #93c5fd; font-size: 13px; }
+        .login-main {
+            display: grid;
+            place-items: center;
+            padding: 40px 24px;
+            background: linear-gradient(180deg, #e8eefb 0, var(--bg) 300px);
+        }
+        .login-card {
+            width: 100%;
+            max-width: 440px;
+            padding: 36px;
+            border: 1px solid var(--line);
+            border-radius: 20px;
+            background: var(--card);
+            box-shadow: var(--shadow);
+        }
+        .login-mobile-brand { display: none; align-items: center; gap: 10px; margin-bottom: 22px; }
+        .login-mobile-brand .login-logo {
+            width: 38px;
+            height: 38px;
+            border: 0;
+            color: #fff;
+            background: linear-gradient(135deg, #2563eb, #1e3a8a);
+            box-shadow: 0 4px 10px rgba(37,99,235,.35);
+        }
+        .login-mobile-brand b { font-size: 16px; }
+        .login-card h1 { font-size: 28px; letter-spacing: -.9px; line-height: 1.2; }
+        .login-subtitle { margin: 6px 0 26px; color: var(--muted); }
+        .login-field { margin-bottom: 18px; }
+        .login-field label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 7px;
+            color: var(--ink-secondary);
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .login-field label a { font-size: 13px; font-weight: 600; }
+        .login-card a { color: var(--blue); text-decoration: none; }
+        .login-card a:hover { text-decoration: underline; }
+        .login-card a:focus-visible { border-radius: 4px; outline: 2px solid var(--blue); outline-offset: 2px; }
+        .login-input {
+            display: flex;
+            align-items: center;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: var(--soft);
+            transition: border-color .15s, box-shadow .15s, background .15s;
+        }
+        .login-input:focus-within {
+            border-color: var(--blue);
+            background: #fff;
+            box-shadow: 0 0 0 3px rgba(37,99,235,.14);
+        }
+        .login-input.has-error {
+            border-color: #ef4444;
+            background: #fff;
+            box-shadow: 0 0 0 3px rgba(239,68,68,.12);
+        }
+        .login-input-icon { flex: none; margin-left: 14px; color: var(--muted); }
+        .login-input input {
+            width: 100%;
+            min-width: 0;
+            padding: 13px 14px;
+            border: 0;
+            outline: 0;
+            background: transparent;
+            color: var(--ink);
+            font: inherit;
+            font-size: 15px;
+        }
+        .login-input input::placeholder { color: #94a3b8; }
+        .login-eye {
+            display: grid;
+            flex: none;
+            place-items: center;
+            padding: 8px 12px;
+            border: 0;
+            border-radius: 10px;
+            background: transparent;
+            color: var(--muted);
+            cursor: pointer;
+        }
+        .login-eye:hover { color: var(--ink); }
+        .login-eye:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+        .login-message { display: none; margin-top: 6px; color: var(--red); font-size: 13px; }
+        .login-field.has-error .login-message { display: block; }
+        .login-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 22px; }
+        .login-check { display: flex; align-items: center; gap: 9px; color: var(--ink-secondary); font-size: 14px; cursor: pointer; user-select: none; }
+        .login-check input {
+            display: grid;
+            width: 19px;
+            height: 19px;
+            appearance: none;
+            place-items: center;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 6px;
+            background: #fff;
+            cursor: pointer;
+            transition: background .15s, border-color .15s;
+        }
+        .login-check input:checked { border-color: var(--blue); background: var(--blue); }
+        .login-check input:checked::after {
+            width: 5px;
+            height: 9px;
+            transform: rotate(45deg) translate(-1px,-1px);
+            border: solid #fff;
+            border-width: 0 2px 2px 0;
+            content: "";
+        }
+        .login-check input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+        .login-alert {
+            display: none;
+            align-items: flex-start;
+            gap: 10px;
+            margin-bottom: 18px;
+            padding: 11px 14px;
+            border: 1px solid #fecaca;
+            border-radius: 12px;
+            background: #fef2f2;
+            color: #991b1b;
+            font-size: 14px;
+        }
+        .login-alert.is-visible { display: flex; }
+        .login-alert svg { flex: none; margin-top: 2px; }
+        .login-button {
+            display: flex;
+            width: 100%;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 13px 18px;
+            border: 1px solid #1d4ed8;
+            border-radius: 12px;
+            background: linear-gradient(180deg, #3b82f6, #2563eb);
+            box-shadow: 0 4px 12px rgba(37,99,235,.3);
+            color: #fff;
+            font-family: inherit;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background .15s, transform .1s, opacity .15s;
+        }
+        .login-button:hover { background: linear-gradient(180deg, #2f76f0, #1d4ed8); }
+        .login-button:active { transform: translateY(1px); }
+        .login-button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+        .login-button:disabled { opacity: .75; cursor: wait; }
+        .login-spinner {
+            display: none;
+            width: 16px;
+            height: 16px;
+            border: 2px solid rgba(255,255,255,.4);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: login-spin .7s linear infinite;
+        }
+        .login-button.is-loading .login-spinner { display: block; }
+        @keyframes login-spin { to { transform: rotate(360deg); } }
+        .login-help { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; text-align: center; }
+        .login-security { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 18px; color: var(--muted); font-size: 12.5px; }
+
+        @media (max-width: 900px) {
+            .login-wrap { grid-template-columns: 1fr; }
+            .login-side { display: none; }
+            .login-mobile-brand { display: flex; }
+            .login-main { align-items: start; padding: 24px 16px; }
+            .login-card { margin-top: 4vh; padding: 26px 22px; }
+        }
+        @media (max-width: 420px) {
+            .login-field label { align-items: flex-start; gap: 6px; }
+            .login-field label a { text-align: right; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
+    </style>
+</head>
+<body>
+    <div class="login-wrap">
+        <aside class="login-side">
+            <div class="login-brand">
+                <div class="login-logo" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                </div>
+                <div><b>Cibercafé</b><small>Panel de control</small></div>
+            </div>
+
+            <div class="login-hero">
+                <h2>Tu negocio, claro y bajo control.</h2>
+                <p>Consulta las ventas, el inventario y los movimientos de caja en un solo lugar.</p>
+                <div class="login-features">
+                    <div class="login-feature">
+                        <div class="login-feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></div>
+                        <div><b>Ventas e inventario</b><span>Consulta ingresos y unidades vendidas.</span></div>
+                    </div>
+                    <div class="login-feature">
+                        <div class="login-feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg></div>
+                        <div><b>Cierre de caja</b><span>Efectivo y transferencias al día.</span></div>
+                    </div>
+                    <div class="login-feature">
+                        <div class="login-feature-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+                        <div><b>Movimientos por fecha</b><span>Revisa entradas, gastos y ventas.</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="login-copy">© {% now "Y" %} Cibercafé · Todos los derechos reservados</div>
+        </aside>
+
+        <main class="login-main">
+            <section class="login-card" aria-labelledby="loginTitle">
+                <div class="login-mobile-brand">
+                    <div class="login-logo" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                    </div>
+                    <b>Cibercafé</b>
+                </div>
+
+                <h1 id="loginTitle">Iniciar sesión</h1>
+                <p class="login-subtitle">Ingresa tus datos para acceder al panel.</p>
+
+                <div class="login-alert{% if form.errors %} is-visible{% endif %}" id="loginAlert" role="alert" aria-live="polite">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>
+                    <span id="loginAlertText">{% if form.errors %}Usuario o contraseña incorrectos.{% endif %}</span>
+                </div>
+
+                <form id="loginForm" method="post" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ next }}">
+
+                    <div class="login-field" id="usernameField">
+                        <label for="id_username">Usuario</label>
+                        <div class="login-input" id="usernameInput">
+                            <svg class="login-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+                            <input id="id_username" name="username" type="text" value="{{ form.username.value|default_if_none:'' }}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Tu usuario" aria-describedby="usernameError">
+                        </div>
+                        <div class="login-message" id="usernameError">Escribe tu usuario.</div>
+                    </div>
+
+                    <div class="login-field" id="passwordField">
+                        <label for="id_password">Contraseña <a href="#" id="forgotPassword">¿Olvidaste tu contraseña?</a></label>
+                        <div class="login-input" id="passwordInput">
+                            <svg class="login-input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                            <input id="id_password" name="password" type="password" autocomplete="current-password" placeholder="Tu contraseña" aria-describedby="passwordError">
+                            <button type="button" class="login-eye" id="togglePassword" aria-label="Mostrar contraseña" aria-pressed="false">
+                                <svg id="eyeIcon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                            </button>
+                        </div>
+                        <div class="login-message" id="passwordError">Escribe tu contraseña.</div>
+                    </div>
+
+                    <div class="login-row">
+                        <label class="login-check"><input type="checkbox" id="rememberUser"> Recordarme en este equipo</label>
+                    </div>
+
+                    <button class="login-button" id="loginButton" type="submit">
+                        <span class="login-spinner" aria-hidden="true"></span>
+                        <span id="loginButtonText">Entrar al panel</span>
+                    </button>
+                </form>
+
+                <div class="login-help">¿Necesitas acceso? <a href="#" id="requestAccess">Contacta al administrador</a></div>
+                <div class="login-security">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>
+                    Acceso solo para personal autorizado
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        (() => {
+            const $ = (id) => document.getElementById(id);
+            const username = $('id_username');
+            const password = $('id_password');
+            const form = $('loginForm');
+            const button = $('loginButton');
+            const alert = $('loginAlert');
+
+            const showAlert = (message) => {
+                $('loginAlertText').textContent = message;
+                alert.classList.add('is-visible');
+            };
+            const setFieldError = (fieldId, wrapperId, inputId, hasError) => {
+                $(fieldId).classList.toggle('has-error', hasError);
+                $(wrapperId).classList.toggle('has-error', hasError);
+                $(inputId).setAttribute('aria-invalid', String(hasError));
+            };
+
+            $('togglePassword').addEventListener('click', () => {
+                const visible = password.type === 'password';
+                password.type = visible ? 'text' : 'password';
+                $('togglePassword').setAttribute('aria-pressed', String(visible));
+                $('togglePassword').setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
+                $('eyeIcon').innerHTML = visible
+                    ? '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.5 6.5A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'
+                    : '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+                password.focus();
+            });
+
+            [username, password].forEach((input) => {
+                input.addEventListener('input', () => {
+                    if (input === username) setFieldError('usernameField', 'usernameInput', 'id_username', false);
+                    else setFieldError('passwordField', 'passwordInput', 'id_password', false);
+                    alert.classList.remove('is-visible');
+                });
+            });
+
+            try {
+                const savedUsername = localStorage.getItem('cc_user');
+                if (savedUsername) {
+                    username.value = savedUsername;
+                    $('rememberUser').checked = true;
+                }
+            } catch (error) {
+                console.warn('No se pudo leer el usuario recordado.', error);
+            }
+
+            form.addEventListener('submit', (event) => {
+                const missingUsername = !username.value.trim();
+                const missingPassword = !password.value;
+                setFieldError('usernameField', 'usernameInput', 'id_username', missingUsername);
+                setFieldError('passwordField', 'passwordInput', 'id_password', missingPassword);
+                if (missingUsername || missingPassword) {
+                    event.preventDefault();
+                    (missingUsername ? username : password).focus();
+                    return;
+                }
+
+                try {
+                    if ($('rememberUser').checked) localStorage.setItem('cc_user', username.value.trim());
+                    else localStorage.removeItem('cc_user');
+                } catch (error) {
+                    console.warn('No se pudo actualizar el usuario recordado.', error);
+                }
+                button.disabled = true;
+                button.classList.add('is-loading');
+                $('loginButtonText').textContent = 'Verificando...';
+            });
+
+            $('forgotPassword').addEventListener('click', (event) => {
+                event.preventDefault();
+                showAlert('Para restablecer tu contraseña, pídeselo al administrador del negocio.');
+            });
+            $('requestAccess').addEventListener('click', (event) => {
+                event.preventDefault();
+                showAlert('Solicita tu acceso al administrador del negocio.');
+            });
+        })();
+    </script>
+</body>
+</html>
