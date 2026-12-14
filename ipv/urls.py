@@ -12,6 +12,12 @@ urlpatterns = [
     path("api/entradas/nueva/", views.registrar_entrada, name="registrar_entrada"),
     path("api/gastos/nuevo/", views.registrar_gasto, name="registrar_gasto"),
     path("api/ventas/nueva/", views.registrar_venta, name="registrar_venta"),
+    path("api/pedidos-pendientes/", views.api_pedidos_pendientes, name="api_pedidos_pendientes"),
+    path(
+        "api/pedidos-pendientes/<int:pk>/pagar/",
+        views.pagar_pedido_pendiente,
+        name="pagar_pedido_pendiente",
+    ),
     path("api/turnos/abrir/", views.abrir_turno, name="abrir_turno"),
     path("api/turnos/cerrar/", views.cerrar_turno, name="cerrar_turno"),
     path("api/movimientos/eliminar/", views.eliminar_movimiento, name="eliminar_movimiento"),

@@ -31,7 +31,12 @@
         <h1>Comprobante de transferencia</h1>
         <p><strong>Cobro:</strong> #{{ cobro.pk }}</p>
         <p><strong>Fecha:</strong> {{ cobro.fecha|date:"d/m/Y" }}</p>
+        {% if cobro.pedido_pendiente_id %}
+        <p><strong>Pedido pendiente de:</strong> {{ cobro.pedido_pendiente.nombre_cliente }}</p>
+        {% endif %}
         <p><strong>Total:</strong> {{ cobro.total }} CUP</p>
+        <p><strong>Transferencia autorizada por:</strong> {{ cobro.transferencia_autorizada_por|default:"No registrado" }}</p>
+        <p><strong>Transferencia realizada por:</strong> {{ cobro.transferencia_realizada_por|default:"No registrado" }}</p>
         <img src="{{ foto_url }}" alt="Imagen del comprobante del cobro {{ cobro.pk }}">
         <button type="button" onclick="window.print()">Imprimir comprobante</button>
     </main>

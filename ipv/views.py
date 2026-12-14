@@ -19,16 +19,20 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .models import Cobro, Entrada, Gasto, Producto, Turno, Venta, VoucherAcceso
-from .services import disponible, ipv_del_dia, movimientos_del_dia
+from .models import (
+    Cobro, Entrada, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto, Turno, Venta, VoucherAcceso,
+)
+from .services import disponible, es_variante_pan, ipv_del_dia, movimientos_del_dia, producto_pan_base
 
 DEPENDIENTA = "dependienta"
 ECONOMICO = "economico"
 PRESIDENCIA = "presidencia"
+SECRETARIA = "secretaria"
 ROLES_USUARIO = {
     DEPENDIENTA: "Dependienta",
     ECONOMICO: "Economico",
     PRESIDENCIA: "Presidencia",
+    SECRETARIA: "Secretaria",
 }
 MAX_FOTO_BYTES = 25 * 1024 * 1024
 
@@ -45,6 +49,8 @@ def rol_de(user):
         return PRESIDENCIA
     if user.groups.filter(name="Dependienta").exists():
         return DEPENDIENTA
+    if user.groups.filter(name="Secretaria").exists():
+        return SECRETARIA
     return None
 
 
@@ -102,7 +108,7 @@ def ipv_para_rol(fecha, rol):
     ipv["filas"] = [{campo: fila[campo] for campo in campos_producto} for fila in ipv["filas"]]
     campos_totales = (
         "importe", "efectivo", "transferencia", "unidades_vendidas", "unidades_entradas",
-        "porcentaje_vendido_entradas", "agotados", "productos",
+        "unidades_pendientes", "importe_pendiente", "porcentaje_vendido_entradas", "agotados", "productos",
     )
     ipv["totales"] = {campo: ipv["totales"][campo] for campo in campos_totales}
     return ipv
@@ -279,12 +285,26 @@ def producto_json(p):
 @requiere_rol()
 def ipv_view(request):
     fecha = fecha_consulta(request)
+    if request.rol == SECRETARIA:
+        transferencias = (
+            Cobro.objects.filter(fecha=fecha, forma_pago=Cobro.TRANSFERENCIA)
+            .select_related("usuario", "pedido_pendiente")
+            .prefetch_related("lineas__producto")
+            .order_by("creado")
+        )
+        return render(request, "ipv/secretaria.html", {
+            "rol_texto": "Secretaría",
+            "hoy": timezone.localdate().isoformat(),
+            "fecha": fecha.isoformat(),
+            "transferencias": transferencias,
+        })
     contexto = {
         "rol": request.rol,
         "rol_texto": {
             ECONOMICO: "Económico",
             DEPENDIENTA: "Dependienta",
             PRESIDENCIA: "Presidencia",
+            SECRETARIA: "Secretaría",
         }[request.rol],
         "hoy": timezone.localdate().isoformat(),
         "ipv": ipv_para_rol(fecha, request.rol),
@@ -294,14 +314,14 @@ def ipv_view(request):
 
 
 @require_GET
-@requiere_rol(api=True)
+@requiere_rol(ECONOMICO, DEPENDIENTA, PRESIDENCIA, api=True)
 def api_ipv(request):
     fecha = fecha_consulta(request)
     return JsonResponse({"ok": True, "ipv": ipv_para_rol(fecha, request.rol), "turno": resumen_turno(fecha)})
 
 
 @require_GET
-@requiere_rol(api=True)
+@requiere_rol(ECONOMICO, DEPENDIENTA, PRESIDENCIA, api=True)
 def api_movimientos(request):
     fecha = fecha_consulta(request)
     datos = movimientos_del_dia(fecha)
@@ -380,6 +400,8 @@ def importar_vouchers(request):
         lector = csv.reader(StringIO(contenido))
         primera_fila = True
         for numero_fila, fila in enumerate(lector, start=1):
+            if numero_fila < 8:
+                continue
             if not fila or not any(celda.strip() for celda in fila):
                 continue
             if primera_fila and len(fila) == 1 and fila[0].strip().lower() in {"codigo", "código", "code", "voucher"}:
@@ -429,11 +451,31 @@ def _registrar_simple(request, modelo, es_gasto):
         producto = obtener_producto(request.POST.get("producto"))
         cantidad = entero_positivo(request.POST.get("cantidad"))
         nota = request.POST.get("nota", "").strip()[:120]
+        autorizado_por = ""
+        cantidad_pan_consumido = 0
         if es_gasto:
+            autorizado_por = request.POST.get("autorizado_por", "").strip()
+            if not autorizado_por:
+                raise ErrorUsuario("Escribe el nombre de la persona que autoriza el gasto.")
+            if len(autorizado_por) > Gasto._meta.get_field("autorizado_por").max_length:
+                raise ErrorUsuario("El nombre de quien autoriza no puede superar 120 caracteres.")
             disp = disponible(producto, fecha)
             if cantidad > disp:
                 raise ErrorUsuario(f"Solo hay {disp} de {producto.nombre} disponibles.")
-        modelo.objects.create(producto=producto, fecha=fecha, cantidad=cantidad, nota=nota, usuario=request.user)
+        elif modelo is Entrada and es_variante_pan(producto):
+            pan = producto_pan_base()
+            if pan is None:
+                raise ErrorUsuario("No existe el producto Pan para preparar esta variante.")
+            disp = disponible(pan, fecha)
+            if cantidad > disp:
+                raise ErrorUsuario(f"Solo quedan {disp} panes simples para preparar {producto.nombre}.")
+            cantidad_pan_consumido = cantidad
+        campos = {"producto": producto, "fecha": fecha, "cantidad": cantidad, "nota": nota, "usuario": request.user}
+        if es_gasto:
+            campos["autorizado_por"] = autorizado_por
+        elif modelo is Entrada:
+            campos["cantidad_pan_consumido"] = cantidad_pan_consumido
+        modelo.objects.create(**campos)
     verbo = "Gasto" if es_gasto else "Entrada"
     return JsonResponse({"ok": True, "mensaje": f"{verbo} registrado: {cantidad} x {producto.nombre}"})
 
@@ -454,9 +496,27 @@ def registrar_gasto(request):
 @requiere_rol(ECONOMICO, DEPENDIENTA, api=True)
 def registrar_venta(request):
     fecha = fecha_registro(request)
+    es_pendiente = request.POST.get("pendiente") == "1"
     forma = request.POST.get("forma_pago")
-    if forma not in (Cobro.EFECTIVO, Cobro.TRANSFERENCIA):
+    nombre_cliente = request.POST.get("nombre_cliente", "").strip()
+    if es_pendiente:
+        if not nombre_cliente:
+            raise ErrorUsuario("Escribe el nombre de la persona que se lleva el pedido.")
+        if len(nombre_cliente) > 120:
+            raise ErrorUsuario("El nombre no puede superar 120 caracteres.")
+    elif forma not in (Cobro.EFECTIVO, Cobro.TRANSFERENCIA):
         raise ErrorUsuario("Selecciona la forma de pago.")
+    transferencia_autorizada_por = ""
+    transferencia_realizada_por = ""
+    if not es_pendiente and forma == Cobro.TRANSFERENCIA:
+        transferencia_autorizada_por = request.POST.get("transferencia_autorizada_por", "").strip()
+        transferencia_realizada_por = request.POST.get("transferencia_realizada_por", "").strip()
+        if not transferencia_autorizada_por:
+            raise ErrorUsuario("Escribe quién autorizó la transferencia.")
+        if not transferencia_realizada_por:
+            raise ErrorUsuario("Escribe quién realizó la transferencia.")
+        if len(transferencia_autorizada_por) > 120 or len(transferencia_realizada_por) > 120:
+            raise ErrorUsuario("Los nombres de la transferencia no pueden superar 120 caracteres.")
 
     try:
         crudas = json.loads(request.POST.get("lineas", "[]"))
@@ -469,6 +529,27 @@ def registrar_venta(request):
         pedidas[producto.id] = (producto, pedidas.get(producto.id, (producto, 0))[1] + entero_positivo(linea.get("cantidad")))
     if not pedidas:
         raise ErrorUsuario("Agrega al menos un producto a la venta.")
+
+    if es_pendiente:
+        with transaction.atomic():
+            fecha = fecha_registro(request, bloquear_turno=True)
+            for producto, cantidad in pedidas.values():
+                disp = disponible(producto, fecha)
+                if cantidad > disp:
+                    raise ErrorUsuario(f"Solo hay {disp} de {producto.nombre} disponibles.")
+            pedido = PedidoPendiente.objects.create(
+                nombre_cliente=nombre_cliente, fecha=fecha, usuario=request.user,
+            )
+            LineaPedidoPendiente.objects.bulk_create([
+                LineaPedidoPendiente(
+                    pedido=pedido, producto=producto, cantidad=cantidad, precio_unitario=producto.precio,
+                )
+                for producto, cantidad in pedidas.values()
+            ])
+        return JsonResponse({
+            "ok": True,
+            "mensaje": f"Pedido de {nombre_cliente} guardado como pendiente ({pedido.total} CUP).",
+        })
 
     for producto, cantidad in pedidas.values():
         disp = disponible(producto, fecha)
@@ -486,13 +567,122 @@ def registrar_venta(request):
             disp = disponible(producto, fecha)
             if cantidad > disp:
                 raise ErrorUsuario(f"Solo hay {disp} de {producto.nombre} disponibles.")
-        cobro = Cobro.objects.create(fecha=fecha, forma_pago=forma, usuario=request.user, foto_transferencia=foto)
+        cobro = Cobro.objects.create(
+            fecha=fecha,
+            forma_pago=forma,
+            usuario=request.user,
+            foto_transferencia=foto,
+            transferencia_autorizada_por=transferencia_autorizada_por,
+            transferencia_realizada_por=transferencia_realizada_por,
+        )
         Venta.objects.bulk_create(
             [Venta(cobro=cobro, producto=p, cantidad=c, precio_unitario=p.precio) for p, c in pedidas.values()]
         )
     total = cobro.total
     texto_total = int(total) if total == total.to_integral_value() else float(total)
     return JsonResponse({"ok": True, "mensaje": f"Venta registrada por {texto_total} CUP ({cobro.get_forma_pago_display()})"})
+
+
+@require_GET
+@requiere_rol(ECONOMICO, DEPENDIENTA, api=True)
+def api_pedidos_pendientes(request):
+    pedidos = (
+        PedidoPendiente.objects.filter(cobro__isnull=True)
+        .select_related("usuario")
+        .prefetch_related("lineas__producto")
+        .order_by("creado")
+    )
+    return JsonResponse({
+        "ok": True,
+        "pedidos": [
+            {
+                "id": pedido.pk,
+                "nombre_cliente": pedido.nombre_cliente,
+                "fecha": pedido.fecha.isoformat(),
+                "hora": timezone.localtime(pedido.creado).strftime("%H:%M"),
+                "usuario": pedido.usuario.get_username() if pedido.usuario else "",
+                "total": float(pedido.total),
+                "lineas": [
+                    {
+                        "producto": linea.producto.nombre,
+                        "cantidad": linea.cantidad,
+                        "precio": float(linea.precio_unitario),
+                        "importe": float(linea.importe),
+                    }
+                    for linea in pedido.lineas.all()
+                ],
+            }
+            for pedido in pedidos
+        ],
+    })
+
+
+@require_POST
+@requiere_rol(ECONOMICO, DEPENDIENTA, api=True)
+def pagar_pedido_pendiente(request, pk):
+    forma = request.POST.get("forma_pago")
+    if forma not in (Cobro.EFECTIVO, Cobro.TRANSFERENCIA):
+        raise ErrorUsuario("Selecciona la forma de pago.")
+    transferencia_autorizada_por = ""
+    transferencia_realizada_por = ""
+    if forma == Cobro.TRANSFERENCIA:
+        transferencia_autorizada_por = request.POST.get("transferencia_autorizada_por", "").strip()
+        transferencia_realizada_por = request.POST.get("transferencia_realizada_por", "").strip()
+        if not transferencia_autorizada_por:
+            raise ErrorUsuario("Escribe quién autorizó la transferencia.")
+        if not transferencia_realizada_por:
+            raise ErrorUsuario("Escribe quién realizó la transferencia.")
+        if len(transferencia_autorizada_por) > 120 or len(transferencia_realizada_por) > 120:
+            raise ErrorUsuario("Los nombres de la transferencia no pueden superar 120 caracteres.")
+
+    foto = None
+    archivo = request.FILES.get("foto")
+    if forma == Cobro.TRANSFERENCIA and archivo:
+        foto = procesar_imagen(archivo)
+
+    try:
+        with transaction.atomic():
+            fecha = fecha_registro(request, bloquear_turno=True)
+            pedido = (
+                PedidoPendiente.objects.select_for_update()
+                .prefetch_related("lineas__producto")
+                .filter(pk=pk)
+                .first()
+            )
+            if pedido is None:
+                raise ErrorUsuario("El pedido pendiente no existe o ya fue pagado.")
+            if Cobro.objects.filter(pedido_pendiente=pedido).exists():
+                raise ErrorUsuario("El pedido ya fue pagado.")
+            cobro = Cobro.objects.create(
+                fecha=fecha,
+                forma_pago=forma,
+                usuario=request.user,
+                foto_transferencia=foto,
+                transferencia_autorizada_por=transferencia_autorizada_por,
+                transferencia_realizada_por=transferencia_realizada_por,
+                pedido_pendiente=pedido,
+            )
+            Venta.objects.bulk_create([
+                Venta(
+                    cobro=cobro,
+                    producto=linea.producto,
+                    cantidad=linea.cantidad,
+                    precio_unitario=linea.precio_unitario,
+                    descuenta_inventario=False,
+                )
+                for linea in pedido.lineas.all()
+            ])
+    except IntegrityError:
+        if Cobro.objects.filter(pedido_pendiente_id=pk).exists():
+            raise ErrorUsuario("El pedido ya fue pagado.")
+        raise
+
+    total = cobro.total
+    texto_total = int(total) if total == total.to_integral_value() else float(total)
+    return JsonResponse({
+        "ok": True,
+        "mensaje": f"Pedido de {pedido.nombre_cliente} cobrado por {texto_total} CUP ({cobro.get_forma_pago_display()}).",
+    })
 
 
 @require_POST
@@ -596,12 +786,18 @@ def api_reportes(request):
 
     entradas = Entrada.objects.filter(fecha__gte=desde, fecha__lte=hasta).select_related("producto", "usuario").order_by("creado")
     gastos = Gasto.objects.filter(fecha__gte=desde, fecha__lte=hasta).select_related("producto", "usuario").order_by("creado")
-    cobros = Cobro.objects.filter(fecha__gte=desde, fecha__lte=hasta).select_related("usuario").prefetch_related("lineas__producto").order_by("creado")
+    cobros = (
+        Cobro.objects.filter(fecha__gte=desde, fecha__lte=hasta)
+        .select_related("usuario", "pedido_pendiente")
+        .prefetch_related("lineas__producto")
+        .order_by("creado")
+    )
     return JsonResponse({
         "ok": True, "tipo": tipo, "desde": desde.isoformat(), "hasta": hasta.isoformat(),
         "entradas": [
             {"fecha": m.fecha.isoformat(), "hora": timezone.localtime(m.creado).strftime("%H:%M"),
              "producto": m.producto.nombre, "cantidad": m.cantidad, "nota": m.nota,
+             "cantidad_pan_consumido": m.cantidad_pan_consumido,
              "usuario": m.usuario.get_username() if m.usuario else ""}
             for m in entradas
         ],
@@ -609,13 +805,17 @@ def api_reportes(request):
             {"fecha": m.fecha.isoformat(), "hora": timezone.localtime(m.creado).strftime("%H:%M"),
              "producto": m.producto.nombre, "cantidad": m.cantidad, "unidad": m.producto.unidad,
              "precio": float(m.producto.precio), "importe": float(m.cantidad * m.producto.precio),
-             "nota": m.nota, "usuario": m.usuario.get_username() if m.usuario else ""}
+             "nota": m.nota, "usuario": m.usuario.get_username() if m.usuario else "",
+             "autorizado_por": m.autorizado_por}
             for m in gastos
         ],
         "cobros": [
             {"id": c.pk, "fecha": c.fecha.isoformat(), "hora": timezone.localtime(c.creado).strftime("%H:%M"),
              "forma_pago": c.forma_pago, "total": float(c.total),
              "foto": c.foto_transferencia.url if c.foto_transferencia else "",
+             "transferencia_autorizada_por": c.transferencia_autorizada_por,
+             "transferencia_realizada_por": c.transferencia_realizada_por,
+             "pedido_pendiente": c.pedido_pendiente.nombre_cliente if c.pedido_pendiente_id else "",
              "lineas": [{"producto": l.producto.nombre, "cantidad": l.cantidad,
                          "precio": float(l.precio_unitario), "importe": float(l.importe)} for l in c.lineas.all()]}
             for c in cobros
@@ -718,9 +918,12 @@ def gestionar_usuario(request):
 
 
 @require_GET
-@requiere_rol(ECONOMICO, PRESIDENCIA, api=True)
+@requiere_rol(ECONOMICO, PRESIDENCIA, SECRETARIA, api=True)
 def imprimir_comprobante(request, pk):
-    cobro = get_object_or_404(Cobro.objects.prefetch_related("lineas__producto"), pk=pk)
+    cobros = Cobro.objects.select_related("pedido_pendiente").prefetch_related("lineas__producto")
+    if request.rol == SECRETARIA:
+        cobros = cobros.filter(forma_pago=Cobro.TRANSFERENCIA)
+    cobro = get_object_or_404(cobros, pk=pk)
     if not cobro.foto_transferencia:
         raise ErrorUsuario("Este cobro no tiene una imagen de comprobante.")
     foto_url = request.build_absolute_uri("/" + cobro.foto_transferencia.url.lstrip("/"))
@@ -788,7 +991,7 @@ def editar_producto(request, pk):
 
 # ---------------------------------------------------------------- exportación
 @require_GET
-@requiere_rol()
+@requiere_rol(ECONOMICO, DEPENDIENTA, PRESIDENCIA)
 def exportar_excel(request):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -803,7 +1006,11 @@ def exportar_excel(request):
     ws.append([f"IPV Meriendas - {fecha.strftime('%d/%m/%Y')}"])
     ws["A1"].font = Font(bold=True, size=14)
     ws.append([])
-    cabecera = ["Producto", "U/M", "Cant. Inicial", "Entradas", "Existencia Total", "Gastos", "Cant. Final", "Ventas", "Precio Unit.", "Importe Total"]
+    cabecera = [
+        "Producto", "U/M", "Cant. Inicial", "Entradas", "Cantidad total", "Gastos",
+        "Pan usado en preparados", "Pedidos pendientes (unid.)", "Importe pendiente (CUP)",
+        "Cant. Final", "Ventas (unid.)", "Precio Unit.", "Importe cobrado (CUP)",
+    ]
     ws.append(cabecera)
     for c in range(1, len(cabecera) + 1):
         celda = ws.cell(row=3, column=c)
@@ -814,18 +1021,29 @@ def exportar_excel(request):
     primera = 4
     for i, f in enumerate(datos["filas"]):
         r = primera + i
-        ws.append([f["nombre"], f["unidad"], f["inicial"], f["entradas"], f"=C{r}+D{r}", f["gastos"], f"=E{r}-F{r}-H{r}", f["ventas"], f["precio"], f["importe"]])
+        ws.append([
+            f["nombre"], f["unidad"], f["inicial"], f["entradas"], f"=C{r}+D{r}-G{r}", f["gastos"],
+            f["preparados"], f["pedidos_pendientes"], f["importe_pendiente"],
+            f"=E{r}-F{r}-H{r}-K{r}", f["ventas"], f["precio"], f["importe"],
+        ])
     ultima = primera + len(datos["filas"]) - 1
     total_row = ultima + 1
-    ws.append(["TOTAL", "", *[f"=SUM({get_column_letter(c)}{primera}:{get_column_letter(c)}{ultima})" for c in range(3, 9)], "", f"=SUM(J{primera}:J{ultima})"])
-    for c in range(1, 11):
+    ws.append([
+        "TOTAL", "",
+        *[f"=SUM({get_column_letter(c)}{primera}:{get_column_letter(c)}{ultima})" for c in range(3, 12)],
+        "",
+        f"=SUM(M{primera}:M{ultima})",
+    ])
+    for c in range(1, 14):
         ws.cell(row=total_row, column=c).font = Font(bold=True)
 
     ws.append([])
-    ws.append(["Cobrado en efectivo", "", "", "", "", "", "", "", "", datos["totales"]["efectivo"]])
-    ws.append(["Cobrado por transferencia", "", "", "", "", "", "", "", "", datos["totales"]["transferencia"]])
+    ws.append(["Cobrado en efectivo"] + [""] * 11 + [datos["totales"]["efectivo"]])
+    ws.append(["Cobrado por transferencia"] + [""] * 11 + [datos["totales"]["transferencia"]])
 
-    for col, ancho in zip("ABCDEFGHIJ", (28, 10, 14, 12, 16, 10, 12, 10, 12, 16)):
+    for col, ancho in zip(
+        "ABCDEFGHIJKLM", (28, 10, 14, 12, 16, 10, 20, 18, 22, 12, 14, 12, 18)
+    ):
         ws.column_dimensions[col].width = ancho
 
     salida = BytesIO()

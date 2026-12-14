@@ -123,7 +123,7 @@
             bottom: calc(76px + env(safe-area-inset-bottom));
         }
         body[data-rol="dependienta"] #depFloatingVoucher {
-            bottom: calc(144px + env(safe-area-inset-bottom));
+            bottom: calc(136px + env(safe-area-inset-bottom));
         }
         body[data-rol="dependienta"] .bg-brand { background-color: #2b1fc4; }
         body[data-rol="dependienta"] .text-brand { color: #2b1fc4; }
@@ -289,6 +289,13 @@
                         <i data-lucide="shopping-cart" class="w-4 h-4 text-emerald-600"></i>
                         <span>Registrar Venta</span>
                     </button>
+                    {% if rol == 'economico' or rol == 'dependienta' %}
+                    <button id="btnPedidosPendientes" onclick="abrirPedidosPendientes()" class="px-2.5 py-1.5 hover:bg-amber-50 hover:text-amber-700 rounded-lg flex items-center gap-1.5 transition font-medium whitespace-nowrap">
+                        <i data-lucide="clock-3" class="w-4 h-4 text-amber-600"></i>
+                        <span>Pedidos pendientes</span>
+                        <span id="pedidosPendientesBadge" class="hidden min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+                    </button>
+                    {% endif %}
                     {% endif %}
                 </div>
                 <div class="flex items-center space-x-1 pl-3">
@@ -389,6 +396,11 @@
                     <section class="report-box"><h3>Últimas ventas</h3><div id="reportSalesTable" class="report-table-scroll"></div></section>
                 </div>
                 <section class="report-box">
+                    <h3>Gastos del período</h3>
+                    <p class="text-xs text-slate-500 mb-3">Importe estimado según el precio actual del producto.</p>
+                    <div id="reportExpenses"></div>
+                </section>
+                <section class="report-box">
                     <h3>Comprobantes de transferencia</h3>
                     <p class="text-xs text-slate-500 mb-3">Abre cada imagen para imprimirla desde el navegador.</p>
                     <div id="reportReceipts" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
@@ -484,7 +496,7 @@
     </div>
 
     <main class="flex-1 overflow-auto bg-white relative no-scrollbar dep-desktop-only" id="gridContainer">
-        <table class="excel-table w-full text-left font-sans text-xs min-w-[1100px]">
+        <table class="excel-table w-full text-left font-sans text-xs min-w-[1400px]">
             <thead class="sticky top-0 bg-slate-100 z-10 text-slate-600 select-none">
                 <tr class="bg-slate-200/80 text-[10px] text-center font-mono font-semibold text-slate-500 divide-x divide-slate-300">
                     <th class="w-14 py-1 bg-slate-300/70"></th>
@@ -497,9 +509,11 @@
                     <th class="w-28">F</th>
                     <th class="w-28">G</th>
                     <th class="w-28">H</th>
-                    <th class="w-32">I</th>
-                    <th class="w-36">J</th>
-                    <th class="w-20">K</th>
+                    <th class="w-28">I</th>
+                    <th class="w-32">J</th>
+                    <th class="w-28">K</th>
+                    <th class="w-36">L</th>
+                    <th class="w-20">M</th>
                 </tr>
 
                 <tr class="bg-slate-100 divide-x divide-slate-200 border-b border-slate-300 text-slate-700 font-semibold">
@@ -520,22 +534,28 @@
                         <div class="flex items-center justify-end gap-1"><span>Entradas</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
                     </th>
                     <th class="p-2 text-right bg-blue-50/80 text-brand-900 cursor-pointer hover:bg-blue-100/80 transition" onclick="sortTable('existencia')">
-                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Existencia (=C+D)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
+                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Cantidad total</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
                     </th>
                     <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('gastos')">
                         <div class="flex items-center justify-end gap-1"><span>Gastos</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('pedidos_pendientes')">
+                        <div class="flex items-center justify-end gap-1"><span>Pedidos pendientes (unid.)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                    </th>
+                    <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('importe_pendiente')">
+                        <div class="flex items-center justify-end gap-1"><span>Importe pendiente (CUP)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
                     </th>
                     <th class="p-2 text-right bg-blue-50/80 text-brand-900 cursor-pointer hover:bg-blue-100/80 transition" onclick="sortTable('final')">
                         <div class="flex items-center justify-end gap-1"><span class="font-bold">Cant. Final</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
                     </th>
                     <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('ventas')">
-                        <div class="flex items-center justify-end gap-1"><span>Ventas</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
+                        <div class="flex items-center justify-end gap-1"><span>Ventas (unid.)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
                     </th>
                     <th class="p-2 text-right cursor-pointer hover:bg-slate-200/70 transition" onclick="sortTable('precio')">
                         <div class="flex items-center justify-end gap-1"><span>P. Unit. (CUP)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-slate-400"></i></div>
                     </th>
                     <th class="p-2 text-right bg-blue-50/80 text-brand-900 cursor-pointer hover:bg-blue-100/80 transition" onclick="sortTable('importe')">
-                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Importe (=H*I)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
+                        <div class="flex items-center justify-end gap-1"><span class="font-bold">Importe cobrado (CUP)</span><i data-lucide="arrow-up-down" class="w-3 h-3 text-brand-600"></i></div>
                     </th>
                     <th class="p-2 text-center">Acciones</th>
                 </tr>
@@ -660,6 +680,16 @@
                     </section>
                 </section>
 
+                <section id="depViewPending" class="hidden">
+                    <header class="mb-4">
+                        <span class="text-xs font-medium text-brandMuted block">Entregados y aún no pagados</span>
+                        <h1 class="font-serif text-[24px] leading-tight text-brandDark font-medium">Pedidos pendientes</h1>
+                    </header>
+                    <div id="depPendingList" class="space-y-3">
+                        <p class="text-sm text-brandMuted text-center py-5">Cargando pedidos...</p>
+                    </div>
+                </section>
+
                 <section id="depViewCart" class="hidden">
                     <header class="mb-4">
                         <span class="text-xs font-medium text-brandMuted block">Tu pedido</span>
@@ -686,8 +716,11 @@
                     <span id="depBarTotal" class="text-base font-bold">0 CUP</span><span class="text-lg leading-none">›</span>
                 </div>
             </button>
-            <button id="depFloatingVoucher" type="button" onclick="abrirVoucher()" class="absolute right-4 z-20 h-12 px-4 rounded-full bg-slate-900 text-white flex items-center gap-2 shadow-xl active:scale-95 transition">
-                <i data-lucide="ticket" class="w-5 h-5"></i><span class="text-xs font-bold">Generar voucher</span>
+            <button id="depFloatingVoucher" type="button" onclick="abrirVoucher()" class="absolute right-4 z-20 flex items-center gap-2 rounded-2xl bg-brand-600 px-3 py-2 text-white shadow-xl transition hover:bg-brand-700">
+                <span class="flex h-8 w-8 items-center justify-center rounded-full bg-white text-brand-700 shadow-sm">
+                    <i data-lucide="ticket" class="h-4 w-4"></i>
+                </span>
+                <span class="text-xs font-bold tracking-wide">Generar código WiFi</span>
             </button>
 
             <nav id="depBottomNav" class="absolute bottom-0 left-0 right-0 z-30 bg-brandBg/95 backdrop-blur-md border-t border-brand/15 px-3 py-2 flex items-center justify-around shrink-0">
@@ -701,6 +734,10 @@
                 <button onclick="switchDependientaTab('sales')" id="depNavSales" class="flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-brandMuted font-medium text-xs transition">
                     <i data-lucide="calendar-days" class="w-5 h-5"></i><span>Ventas</span>
                 </button>
+                <button onclick="switchDependientaTab('pending')" id="depNavPending" class="flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl text-brandMuted font-medium text-xs transition">
+                    <span class="relative"><i data-lucide="clock-3" class="w-5 h-5"></i><span id="depPendingBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">0</span></span>
+                    <span>Pendientes</span>
+                </button>
             </nav>
             <div id="depTicketBackdrop" class="hidden absolute inset-0 bg-[#0a0828]/50 z-40 flex items-end justify-center backdrop-blur-[1px]">
                 <div id="depTicketContent" class="w-full max-h-[88%] bg-brandBg rounded-t-[28px] p-5 overflow-y-auto shadow-2xl no-scrollbar"></div>
@@ -710,7 +747,7 @@
                     <header class="flex items-center justify-between mb-4">
                         <div>
                             <span class="text-[11px] font-semibold uppercase tracking-wider text-brandMuted">Acceso a internet</span>
-                            <h2 class="font-serif text-2xl text-brandDark">Generar voucher</h2>
+                            <h2 class="font-serif text-2xl text-brandDark">Generar código WiFi</h2>
                         </div>
                         <button type="button" onclick="cerrarModalVoucher()" class="w-9 h-9 rounded-full bg-brandChip text-brandDark font-bold">×</button>
                     </header>
@@ -753,6 +790,10 @@
                     <label class="block font-semibold text-slate-700 mb-1" id="movNotaLabel">Nota (opcional)</label>
                     <input type="text" id="movNota" maxlength="120" placeholder="Ej: cuenta casa, proveedor..." class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
                 </div>
+                <div id="movAutorizadoBox">
+                    <label class="block font-semibold text-slate-700 mb-1" for="movAutorizado">Persona que autoriza *</label>
+                    <input type="text" id="movAutorizado" maxlength="120" placeholder="Nombre de quien autoriza el gasto" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+                </div>
                 <div class="pt-4 border-t border-slate-200 flex justify-end space-x-3">
                     <button type="button" onclick="cerrarModal('modalMov')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-100 font-semibold transition">Cancelar</button>
                     <button type="submit" id="movGuardar" class="px-5 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 font-semibold shadow-md transition">Guardar</button>
@@ -767,7 +808,7 @@
             <div class="bg-brand-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
                 <h3 class="font-bold text-base flex items-center gap-2">
                     <i data-lucide="shopping-cart" class="w-5 h-5 text-brand-300"></i>
-                    <span>Registrar Venta</span>
+                    <span id="ventaModalTitulo">Registrar Venta</span>
                 </h3>
                 <button onclick="cerrarModal('modalVenta')" class="text-slate-300 hover:text-white hover:bg-white/10 p-1.5 rounded-lg transition">
                     <i data-lucide="x" class="w-4 h-4"></i>
@@ -775,11 +816,21 @@
             </div>
             <form id="formVenta" class="flex flex-col min-h-0 text-xs">
                 <div class="p-6 space-y-4 overflow-y-auto">
+                    <label id="ventaPendienteToggle" class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-amber-900">
+                        <input type="checkbox" id="ventaEsPendiente" class="mt-0.5 rounded border-amber-300 text-amber-600 focus:ring-amber-500">
+                        <span><strong>Dejar pedido pendiente</strong><span class="block text-[11px] text-amber-800">Se descuenta del inventario y se cobra cuando paguen.</span></span>
+                    </label>
+                    <div id="ventaClienteBox" class="hidden">
+                        <label class="block font-semibold text-slate-700 mb-1" for="ventaNombreCliente">Nombre de la persona que se lleva el pedido *</label>
+                        <input type="text" id="ventaNombreCliente" maxlength="120" autocomplete="name" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
+                    </div>
+                    <div id="ventaPedidoPendienteInfo" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3"></div>
                     <div id="ventaProductos">
                         <label class="block font-semibold text-slate-700 mb-2">Productos vendidos</label>
                         <div id="ventaLineas" class="space-y-2"></div>
                     </div>
 
+                    <div id="ventaPagoBox" class="space-y-4">
                     <div>
                         <label class="block font-semibold text-slate-700 mb-2">Forma de pago</label>
                         <div class="grid grid-cols-2 gap-3">
@@ -789,6 +840,18 @@
                             <button type="button" id="pagoTransferencia" onclick="elegirPago('transferencia')" class="border-2 rounded-xl px-3 py-3 flex items-center justify-center gap-2 font-semibold transition">
                                 <i data-lucide="smartphone" class="w-5 h-5"></i><span>Transferencia</span>
                             </button>
+                        </div>
+                    </div>
+
+                    <div id="ventaDatosTransferencia" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-3">
+                        <p class="font-semibold text-indigo-900">Datos de la transferencia</p>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1" for="ventaAutorizadaPor">¿Quién autorizó la transferencia? *</label>
+                            <input type="text" id="ventaAutorizadaPor" maxlength="120" autocomplete="name" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 mb-1" for="ventaRealizadaPor">¿Quién realizó la transferencia? *</label>
+                            <input type="text" id="ventaRealizadaPor" maxlength="120" autocomplete="name" class="w-full border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-brand-500">
                         </div>
                     </div>
 
@@ -805,11 +868,12 @@
                         </div>
                         <p class="text-[11px] text-slate-500">Para evitar fallos de memoria, toma la foto con la cámara del teléfono y luego selecciónala desde Galería. Se reducirá antes de adjuntarla.</p>
                     </div>
+                    </div>
                 </div>
 
                 <div class="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
                     <div>
-                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total a cobrar</p>
+                        <p id="ventaTotalLabel" class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total a cobrar</p>
                         <p class="text-lg font-extrabold text-brand-700" id="ventaTotal">0 CUP</p>
                     </div>
                     <div class="flex items-center space-x-3">
@@ -909,6 +973,7 @@
                         <option value="dependienta">Dependienta</option>
                         <option value="economico">Económico</option>
                         <option value="presidencia">Presidencia</option>
+                        <option value="secretaria">Secretaría</option>
                     </select>
                 </div>
                 <div>
@@ -938,7 +1003,7 @@
                 </button>
             </div>
             <form id="formImportarVouchers" class="p-6 space-y-4 text-xs">
-                <p class="text-slate-600">El archivo debe ser UTF-8 y tener una columna con un código por fila. Puedes usar el encabezado <code>codigo</code> o <code>code</code>.</p>
+                <p class="text-slate-600">El archivo debe ser UTF-8. Se ignoran las primeras 7 filas; los códigos se leen desde la fila 8, uno por fila y en una sola columna.</p>
                 <input id="archivoVouchers" type="file" accept=".csv,text/csv" required class="w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-brand-50 file:text-brand-700 file:font-semibold">
                 <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
                     <button type="button" onclick="cerrarModal('modalImportarVouchers')" class="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold">Cancelar</button>
@@ -991,6 +1056,8 @@
         "entrada": "{% url 'registrar_entrada' %}",
         "gasto": "{% url 'registrar_gasto' %}",
         "venta": "{% url 'registrar_venta' %}",
+        "pedidosPendientes": "{% url 'api_pedidos_pendientes' %}",
+        "pagarPedidoPendiente": "{% url 'pagar_pedido_pendiente' 0 %}",
         "abrirTurno": "{% url 'abrir_turno' %}",
         "cerrarTurno": "{% url 'cerrar_turno' %}",
         "eliminar": "{% url 'eliminar_movimiento' %}",
@@ -1003,6 +1070,6 @@
         "exportar": "{% url 'exportar' %}",
         "login": "{% url 'login' %}"
     }</script>
-    <script src="{% static 'ipv/js/ipv.js' %}"></script>
+    <script src="{% static 'ipv/js/ipv.js' %}?v=20261211-9"></script>
 </body>
 </html>

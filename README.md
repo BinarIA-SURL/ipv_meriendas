@@ -30,8 +30,9 @@ python manage.py seed_ipv
 | Usuario | Rol |
 |---|---|
 | `dependienta` | selecciona la fecha del turno, consulta productos, precios y existencia; registra ventas y consulta el resumen |
-| `economico` | abre y cierra turnos compartidos, registra entradas y gastos, administra productos y consulta reportes |
+| `economico` | abre y cierra turnos compartidos, registra entradas y gastos (indicando quién los autoriza), administra productos y consulta reportes |
 | `presidencia` | consulta los reportes económicos, administra usuarios del sistema e imprime comprobantes de transferencia |
+| `secretaria` | consulta las transferencias y sus comprobantes por día e imprime el listado diario |
 
 Cambia las contrasenas apenas instales:
 
@@ -41,8 +42,8 @@ python manage.py changepassword economico
 ```
 
 Para habilitar Presidencia, crea un usuario desde `/admin/` y asignale el grupo **Presidencia**.
-Luego Presidencia puede crear y editar usuarios, asignar los roles **Dependienta**, **Economico** o
-**Presidencia**, activar o desactivar cuentas y cambiar contraseñas. Las cuentas superusuario aparecen
+Luego Presidencia puede crear y editar usuarios, asignar los roles **Dependienta**, **Economico**,
+**Presidencia** o **Secretaria**, activar o desactivar cuentas y cambiar contraseñas. Las cuentas superusuario aparecen
 protegidas y solo se administran desde Django Admin. Un superusuario actua como usuario economico.
 
 ## Ejecutar en el servidor de la red local
@@ -68,21 +69,29 @@ Para desarrollo local: `python manage.py runserver 0.0.0.0:8000`.
 | B | U/M | editable (economico) |
 | C | Cant. inicial | cantidad final del dia anterior |
 | D | Entradas | suma de entradas del dia |
-| E | Existencia total | `=C+D` |
+| E | Cantidad total | `=C+D-preparados` |
 | F | Gastos | suma de gastos del dia (cuenta casa, no se cobran) |
-| G | Cant. final | `=E-F-H` |
-| H | Ventas | suma de ventas del dia |
-| I | Precio unitario | editable (economico, solo desde la vista de hoy) |
-| J | Importe total | suma de cantidad x precio vigente al vender |
+| G | Pan usado en preparados | cantidad de Pan simple consumida para preparar variantes |
+| H | Pedidos pendientes (unid.) | productos entregados como pendientes en el dia |
+| I | Importe pendiente (CUP) | valor de esos pedidos al precio guardado al entregarlos |
+| J | Cant. final | `=E-F-H-K` |
+| K | Ventas (unid.) | unidades de ventas directas que descuentan stock ese dia |
+| L | Precio unitario | editable (economico, solo desde la vista de hoy) |
+| M | Importe cobrado (CUP) | ingresos cobrados en el dia, incluidos pagos de pedidos pendientes anteriores |
 
 Reglas importantes:
 
 - La cantidad inicial se calcula sola a partir de todos los movimientos anteriores; no hay que "cerrar el dia".
+- Al registrar una entrada para un producto cuyo nombre comienza con **Pan con** o **Panes con**, se descuenta 1 Pan simple por unidad preparada y aumenta el stock de la variante. Vender la variante solo descuenta su propio stock; vender Pan simple descuenta el stock de Pan.
+- Los pedidos pendientes se muestran en columnas separadas de unidades e importe en la fecha de entrega, aunque se paguen despues. El pago se refleja como ingreso en la fecha en que se cobra; no vuelve a descontar el stock.
 - Cada venta guarda el precio del momento: cambiar un precio **no altera dias anteriores ni ventas ya hechas**.
+- Al registrar una venta se puede marcar **Dejar pedido pendiente** e indicar quién se lleva el pedido. Puede incluir cualquier producto; descuenta el inventario al entregarlo y queda visible en los turnos siguientes. Al marcarlo como pagado se registra el ingreso con el método de pago elegido, sin volver a descontar el inventario.
+- Al registrar un gasto, la económica debe indicar el nombre de la persona que lo autoriza; queda disponible en el historial.
 - No se puede vender ni dar de gasto mas de lo disponible.
 - Solo el usuario económico puede abrir/cerrar turnos, registrar entradas y gastos y eliminar movimientos. La dependienta registra ventas mientras haya un turno abierto. Cada sesión conserva la fecha seleccionada para el turno; no se permiten fechas futuras.
-- Una venta puede incluir varios productos con una sola forma de pago. Si es **Transferencia** se puede tomar la foto
-  desde el celular (la imagen se reduce automaticamente). Las fotos solo se ven con sesion iniciada.
+- Una venta puede incluir varios productos con una sola forma de pago. Si es **Transferencia** se debe indicar quién
+  la autorizó y quién la realizó; también se puede tomar la foto desde el celular (la imagen se reduce automaticamente).
+  Estos datos aparecen en los reportes, el historial y los comprobantes impresos. Las fotos solo se ven con sesion iniciada.
 - La dependienta puede entregar vouchers de internet precargados: Presidencia o la económica importa un CSV UTF-8
   con un código por fila (opcionalmente con encabezado `codigo` o `code`) desde **Herramientas → Cargar vouchers CSV**.
   El botón flotante **Generar voucher** muestra el siguiente código; al consumirlo deja de estar disponible y aparece
@@ -97,7 +106,7 @@ Reglas importantes:
 3. **Registrar Gasto**: consumo interno (cuenta casa, no se cobra).
 4. **Registrar Venta**: la dependienta selecciona los productos y la forma de pago (con foto opcional para transferencia).
 5. Al **Cerrar turno**, la económica confirma el cierre y ve el resumen de entradas, gastos, ventas, efectivo y transferencias. El cierre bloquea nuevos registros para esa fecha; la económica puede abrir otro turno para continuar.
-6. La económica y Presidencia consultan **Reportes** de ventas por día, semana, mes, año o rango, recaudación por fecha y forma de pago e historial de movimientos con detalle de gastos. Presidencia también puede abrir e imprimir las imágenes de los comprobantes de transferencia. **Movimientos del Día** y **Exportar .XLSX** conservan el detalle del IPV.
+6. La económica y Presidencia consultan **Reportes** por día, semana, mes, año o rango, con ventas, gastos estimados a precio actual, nombre de quien los autorizó e historial detallado. Secretaría selecciona un día para consultar e imprimir todas sus transferencias y comprobantes. **Movimientos del Día** y **Exportar .XLSX** conservan el detalle del IPV.
 
 ## Respaldo
 

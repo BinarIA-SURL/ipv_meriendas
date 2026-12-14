@@ -9,7 +9,10 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from .models import CierreTurno, Cobro, Entrada, Gasto, Producto, Turno, Venta, VoucherAcceso
+from .models import (
+    CierreTurno, Cobro, Entrada, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto, Turno, Venta,
+    VoucherAcceso,
+)
 from .services import ipv_del_dia
 import tempfile
 
@@ -56,8 +59,11 @@ class IpvTests(TestCase):
         self.client.force_login(self.eco)
         r = self.post("registrar_entrada", {"producto": self.pan.id, "cantidad": 10})
         self.assertEqual(r.status_code, 200)
-        r = self.post("registrar_gasto", {"producto": self.pan.id, "cantidad": 5, "nota": "cuenta casa"})
+        r = self.post("registrar_gasto", {
+            "producto": self.pan.id, "cantidad": 5, "nota": "cuenta casa", "autorizado_por": "María Pérez",
+        })
         self.assertEqual(r.status_code, 200)
+        self.assertEqual(Gasto.objects.get().autorizado_por, "María Pérez")
         self.client.force_login(self.dep)
         r = self.post(
             "registrar_venta",
@@ -67,6 +73,224 @@ class IpvTests(TestCase):
         f = self.fila(self.hoy, self.pan)
         self.assertEqual((f["inicial"], f["entradas"], f["existencia"], f["gastos"], f["ventas"], f["final"]), (30, 10, 40, 5, 8, 27))
         self.assertEqual(f["importe"], 360)
+
+    def test_preparar_variantes_descuenta_pan_y_venderlas_no_lo_descuenta_dos_veces(self):
+        queso = Producto.objects.create(nombre="Pan con queso", unidad="Unidad", precio=200)
+        jamon = Producto.objects.create(nombre="Pan con Jamón", unidad="Unidad", precio=220)
+        jamon_queso = Producto.objects.create(nombre="Pan con jamón y queso", unidad="Unidad", precio=250)
+        Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=10)
+        self.client.force_login(self.eco)
+
+        for producto, cantidad in ((queso, 4), (jamon, 3), (jamon_queso, 2)):
+            r = self.post("registrar_entrada", {"producto": producto.id, "cantidad": cantidad})
+            self.assertEqual(r.status_code, 200, r.content)
+
+        fila_pan = self.fila(self.hoy, self.pan)
+        self.assertEqual((fila_pan["preparados"], fila_pan["existencia"], fila_pan["final"]), (9, 1, 1))
+        self.assertEqual(self.fila(self.hoy, queso)["final"], 4)
+        self.assertEqual(self.fila(self.hoy, jamon)["final"], 3)
+        self.assertEqual(self.fila(self.hoy, jamon_queso)["final"], 2)
+        self.assertEqual(ipv_del_dia(self.hoy)["totales"]["unidades_entradas"], 10)
+
+        agotado = self.post("registrar_entrada", {"producto": queso.id, "cantidad": 2})
+        self.assertEqual(agotado.status_code, 400)
+        self.assertEqual(Entrada.objects.filter(producto=queso, fecha=self.hoy).count(), 1)
+
+        self.client.force_login(self.dep)
+        variante_vendida = self.post("registrar_venta", {
+            "forma_pago": "efectivo",
+            "lineas": json.dumps([{"producto": queso.id, "cantidad": 2}]),
+        })
+        self.assertEqual(variante_vendida.status_code, 200, variante_vendida.content)
+        self.assertEqual(self.fila(self.hoy, self.pan)["final"], 1)
+        pan_vendido = self.post("registrar_venta", {
+            "forma_pago": "efectivo",
+            "lineas": json.dumps([{"producto": self.pan.id, "cantidad": 1}]),
+        })
+        self.assertEqual(pan_vendido.status_code, 200, pan_vendido.content)
+        self.assertEqual(self.fila(self.hoy, self.pan)["final"], 0)
+        self.assertEqual(self.fila(self.hoy, queso)["final"], 2)
+
+    def test_preparaciones_de_dias_anteriores_se_arrastran_al_inventario(self):
+        queso = Producto.objects.create(nombre="Pan con queso", unidad="Unidad", precio=200)
+        Entrada.objects.create(producto=self.pan, fecha=self.ayer, cantidad=5)
+        Entrada.objects.create(
+            producto=queso, fecha=self.ayer, cantidad=2, cantidad_pan_consumido=2,
+        )
+        cobro = Cobro.objects.create(fecha=self.ayer)
+        Venta.objects.create(cobro=cobro, producto=queso, cantidad=1, precio_unitario=200)
+
+        self.assertEqual(self.fila(self.hoy, self.pan)["inicial"], 3)
+        self.assertEqual(self.fila(self.hoy, queso)["inicial"], 1)
+
+    def test_exportacion_excel_refleja_panes_consumidos_en_preparaciones(self):
+        from openpyxl import load_workbook
+
+        queso = Producto.objects.create(nombre="Pan con queso", unidad="Unidad", precio=200)
+        Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=5)
+        Entrada.objects.create(
+            producto=queso, fecha=self.hoy, cantidad=2, cantidad_pan_consumido=2,
+        )
+        pedido = PedidoPendiente.objects.create(nombre_cliente="María", fecha=self.hoy)
+        LineaPedidoPendiente.objects.create(
+            pedido=pedido, producto=self.pan, cantidad=1, precio_unitario=45,
+        )
+        self.client.force_login(self.eco)
+        respuesta = self.client.get(reverse("exportar"))
+        libro = load_workbook(BytesIO(respuesta.content), data_only=False)
+        hoja = libro.active
+        self.assertEqual(hoja.cell(3, 5).value, "Cantidad total")
+        self.assertEqual(hoja.cell(3, 8).value, "Pedidos pendientes (unid.)")
+        self.assertEqual(hoja.cell(3, 9).value, "Importe pendiente (CUP)")
+        fila_pan = next(fila for fila in range(4, hoja.max_row + 1) if hoja.cell(fila, 1).value == "Pan")
+        self.assertEqual(hoja.cell(fila_pan, 7).value, 2)
+        self.assertEqual(hoja.cell(fila_pan, 5).value, f"=C{fila_pan}+D{fila_pan}-G{fila_pan}")
+        self.assertEqual((hoja.cell(fila_pan, 8).value, hoja.cell(fila_pan, 9).value), (1, 45))
+        self.assertEqual(hoja.cell(fila_pan, 10).value, f"=E{fila_pan}-F{fila_pan}-H{fila_pan}-K{fila_pan}")
+
+    def test_gasto_requiere_y_muestra_quien_lo_autoriza(self):
+        Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=3)
+        self.client.force_login(self.eco)
+        pagina = self.client.get(reverse("ipv"))
+        self.assertContains(pagina, 'id="movAutorizadoBox"')
+        self.assertContains(pagina, "ipv/js/ipv.js?v=20261211-9")
+        faltante = self.post("registrar_gasto", {"producto": self.pan.id, "cantidad": 1})
+        self.assertEqual(faltante.status_code, 400)
+        self.assertEqual(Gasto.objects.count(), 0)
+
+        guardado = self.post("registrar_gasto", {
+            "producto": self.pan.id, "cantidad": 1, "autorizado_por": "Ana López",
+        })
+        self.assertEqual(guardado.status_code, 200, guardado.content)
+        movimientos = self.client.get(reverse("api_movimientos")).json()["movimientos"]
+        self.assertEqual(movimientos["gastos"][0]["autorizado_por"], "Ana López")
+
+    def test_pedido_pendiente_de_cualquier_producto_resta_stock_sin_contar_ingreso(self):
+        Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=5)
+        Entrada.objects.create(producto=self.malta, fecha=self.hoy, cantidad=4)
+        self.client.force_login(self.dep)
+        respuesta = self.post("registrar_venta", {
+            "pendiente": "1",
+            "nombre_cliente": "María Pérez",
+            "lineas": json.dumps([
+                {"producto": self.pan.id, "cantidad": 2},
+                {"producto": self.malta.id, "cantidad": 1},
+            ]),
+        })
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        pedido = PedidoPendiente.objects.get()
+        self.assertEqual(pedido.nombre_cliente, "María Pérez")
+        self.assertEqual((Cobro.objects.count(), Venta.objects.count()), (0, 0))
+        fila_pan = self.fila(self.hoy, self.pan)
+        fila_malta = self.fila(self.hoy, self.malta)
+        self.assertEqual((fila_pan["ventas"], fila_pan["pedidos_pendientes"], fila_pan["importe_pendiente"], fila_pan["final"]), (0, 2, 90, 3))
+        self.assertEqual((fila_malta["ventas"], fila_malta["pedidos_pendientes"], fila_malta["importe_pendiente"], fila_malta["final"]), (0, 1, 270, 3))
+
+        pendientes = self.client.get(reverse("api_pedidos_pendientes")).json()["pedidos"]
+        self.assertEqual(len(pendientes), 1)
+        self.assertEqual(pendientes[0]["nombre_cliente"], "María Pérez")
+        self.assertEqual(pendientes[0]["total"], 360)
+        pagina = self.client.get(reverse("ipv"))
+        self.assertContains(pagina, 'id="ventaEsPendiente"')
+        self.assertContains(pagina, "Pedidos pendientes")
+        self.assertContains(pagina, "Cantidad total")
+        self.assertContains(pagina, "Importe pendiente (CUP)")
+
+        self.client.force_login(self.eco)
+        reporte = self.client.get(reverse("api_reportes"), {
+            "tipo": "dia", "fecha": self.hoy.isoformat(),
+        }).json()
+        self.assertEqual(reporte["totales"]["importe"], 0)
+
+    def test_pagar_pedido_en_turno_posterior_registra_ingreso_sin_doble_descontar_stock(self):
+        Turno.objects.create(fecha=self.ayer, abierto_por=self.eco)
+        Entrada.objects.create(producto=self.pan, fecha=self.ayer, cantidad=10)
+        self.client.force_login(self.dep)
+        pedido_respuesta = self.post("registrar_venta", {
+            "fecha": self.ayer.isoformat(),
+            "pendiente": "1",
+            "nombre_cliente": "María Pérez",
+            "lineas": json.dumps([{"producto": self.pan.id, "cantidad": 3}]),
+        })
+        self.assertEqual(pedido_respuesta.status_code, 200, pedido_respuesta.content)
+        pedido = PedidoPendiente.objects.get()
+        self.assertEqual(self.fila(self.ayer, self.pan)["final"], 7)
+        self.assertEqual(self.fila(self.hoy, self.pan)["inicial"], 7)
+
+        self.client.get(reverse("ipv"), {"fecha": self.hoy.isoformat()})
+        sin_autorizantes = self.client.post(reverse("pagar_pedido_pendiente", args=[pedido.pk]), {
+            "pk": pedido.pk,
+            "forma_pago": "transferencia",
+            "fecha": self.hoy.isoformat(),
+        })
+        self.assertEqual(sin_autorizantes.status_code, 400)
+        self.assertEqual(Cobro.objects.count(), 0)
+
+        pagado = self.client.post(reverse("pagar_pedido_pendiente", args=[pedido.pk]), {
+            "forma_pago": "transferencia",
+            "transferencia_autorizada_por": "Ana",
+            "transferencia_realizada_por": "Luis",
+            "fecha": self.hoy.isoformat(),
+        })
+        self.assertEqual(pagado.status_code, 200, pagado.content)
+        cobro = Cobro.objects.get()
+        self.assertEqual(cobro.pedido_pendiente, pedido)
+        self.assertEqual((cobro.fecha, cobro.total), (self.hoy, 135))
+        self.assertFalse(cobro.lineas.get().descuenta_inventario)
+        self.assertEqual(
+            (self.fila(self.ayer, self.pan)["pedidos_pendientes"], self.fila(self.ayer, self.pan)["importe_pendiente"]),
+            (3, 135),
+        )
+        self.assertEqual(
+            (self.fila(self.hoy, self.pan)["ventas"], self.fila(self.hoy, self.pan)["importe"]),
+            (0, 135),
+        )
+        self.assertEqual(self.client.get(reverse("api_pedidos_pendientes")).json()["pedidos"], [])
+        self.assertEqual(self.fila(self.ayer, self.pan)["final"], 7)
+        self.assertEqual((self.fila(self.hoy, self.pan)["inicial"], self.fila(self.hoy, self.pan)["final"]), (7, 7))
+
+        self.client.force_login(self.eco)
+        reporte = self.client.get(reverse("api_reportes"), {
+            "tipo": "dia", "fecha": self.hoy.isoformat(),
+        }).json()
+        self.assertEqual((reporte["totales"]["importe"], reporte["totales"]["transferencia"]), (135, 135))
+        detalle = self.client.get(reverse("api_reportes"), {
+            "tipo": "movimientos", "desde": self.hoy.isoformat(), "hasta": self.hoy.isoformat(),
+        }).json()
+        self.assertEqual(detalle["cobros"][0]["pedido_pendiente"], "María Pérez")
+
+    def test_secretaria_consulta_e_imprime_solo_transferencias_del_dia(self):
+        secretaria_grupo, _ = Group.objects.get_or_create(name="Secretaria")
+        secretaria = User.objects.create_user("secretaria", password="x")
+        secretaria.groups.add(secretaria_grupo)
+        transferencia = Cobro.objects.create(
+            fecha=self.hoy,
+            forma_pago=Cobro.TRANSFERENCIA,
+            foto_transferencia=imagen_falsa(),
+            transferencia_autorizada_por="Ana",
+            transferencia_realizada_por="Luis",
+        )
+        Venta.objects.create(cobro=transferencia, producto=self.pan, cantidad=2, precio_unitario=45)
+        Cobro.objects.create(fecha=self.hoy, forma_pago=Cobro.EFECTIVO)
+        Cobro.objects.create(fecha=self.ayer, forma_pago=Cobro.TRANSFERENCIA)
+
+        self.client.force_login(secretaria)
+        pagina = self.client.get(reverse("ipv"), {"fecha": self.hoy.isoformat()})
+        self.assertEqual(pagina.status_code, 200)
+        self.assertTemplateUsed(pagina, "ipv/secretaria.html")
+        self.assertContains(pagina, transferencia.foto_transferencia.url)
+        self.assertContains(pagina, "Imprimir")
+        self.assertEqual(len(pagina.context["transferencias"]), 1)
+        self.assertContains(pagina, "Autorizada por: Ana")
+        self.assertContains(pagina, "Realizada por: Luis")
+        imprimir = self.client.get(reverse("imprimir_comprobante", args=[transferencia.pk]))
+        self.assertEqual(imprimir.status_code, 200)
+        self.assertContains(imprimir, "Transferencia autorizada por:</strong> Ana")
+        self.assertContains(imprimir, "Transferencia realizada por:</strong> Luis")
+        efectivo = Cobro.objects.get(forma_pago=Cobro.EFECTIVO)
+        self.assertEqual(self.client.get(reverse("imprimir_comprobante", args=[efectivo.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("api_ipv")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("api_reportes")).status_code, 403)
 
     def test_porcentaje_vendido_contra_entradas_del_dia(self):
         Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=10)
@@ -118,13 +342,36 @@ class IpvTests(TestCase):
     def test_venta_transferencia_con_foto_y_totales(self):
         self.client.force_login(self.dep)
         Entrada.objects.create(producto=self.malta, fecha=self.hoy, cantidad=10)
+        faltan_datos = self.post(
+            "registrar_venta",
+            {"forma_pago": "transferencia", "lineas": json.dumps([{"producto": self.malta.id, "cantidad": 2}])},
+        )
+        self.assertEqual(faltan_datos.status_code, 400)
+        self.assertEqual(Cobro.objects.count(), 0)
         r = self.post(
             "registrar_venta",
-            {"forma_pago": "transferencia", "foto": imagen_falsa(), "lineas": json.dumps([{"producto": self.malta.id, "cantidad": 2}])},
+            {
+                "forma_pago": "transferencia",
+                "foto": imagen_falsa(),
+                "transferencia_autorizada_por": "Ana",
+                "transferencia_realizada_por": "Luis",
+                "lineas": json.dumps([{"producto": self.malta.id, "cantidad": 2}]),
+            },
         )
         self.assertEqual(r.status_code, 200, r.content)
         cobro = Cobro.objects.get()
         self.assertTrue(cobro.foto_transferencia.name.endswith(".jpg"))
+        self.assertEqual(cobro.transferencia_autorizada_por, "Ana")
+        self.assertEqual(cobro.transferencia_realizada_por, "Luis")
+        venta_diaria = self.client.get(reverse("api_movimientos")).json()["movimientos"]["cobros"][0]
+        self.assertEqual(venta_diaria["transferencia_autorizada_por"], "Ana")
+        self.assertEqual(venta_diaria["transferencia_realizada_por"], "Luis")
+        self.client.force_login(self.eco)
+        reporte = self.client.get(reverse("api_reportes"), {
+            "tipo": "movimientos", "desde": self.hoy.isoformat(), "hasta": self.hoy.isoformat(),
+        }).json()["cobros"][0]
+        self.assertEqual(reporte["transferencia_autorizada_por"], "Ana")
+        self.assertEqual(reporte["transferencia_realizada_por"], "Luis")
         t = ipv_del_dia(self.hoy)["totales"]
         self.assertEqual((t["importe"], t["transferencia"], t["efectivo"]), (540, 540, 0))
 
@@ -192,7 +439,9 @@ class IpvTests(TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(self.post("registrar_gasto", {"producto": self.pan.id, "cantidad": 4}).status_code, 403)
         self.client.force_login(self.eco)
-        r = self.post("registrar_gasto", {"producto": self.pan.id, "cantidad": 4})
+        r = self.post("registrar_gasto", {
+            "producto": self.pan.id, "cantidad": 4, "autorizado_por": "Encargada",
+        })
         self.assertEqual(r.status_code, 400)
         self.assertEqual(Venta.objects.count(), 0)
 
@@ -272,14 +521,19 @@ class IpvTests(TestCase):
         self.assertNotContains(economico, 'id="reportTipo"')
         self.assertContains(economico, 'id="reportesVista"')
         self.assertContains(economico, 'id="reportSalesChart"')
+        self.assertContains(economico, 'id="reportExpenses"')
         self.assertContains(economico, 'id="reportTooltip"')
+        self.assertContains(economico, 'id="ventaAutorizadaPor"')
+        self.assertContains(economico, 'id="ventaRealizadaPor"')
         r = self.client.get(reverse("exportar"))
         self.assertEqual(r.status_code, 200)
         self.assertIn("spreadsheetml", r["Content-Type"])
 
     def test_reportes_economicos_por_periodo_producto_recaudacion_e_historial(self):
         Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=5)
-        Gasto.objects.create(producto=self.pan, fecha=self.hoy, cantidad=1, nota="consumo")
+        Gasto.objects.create(
+            producto=self.pan, fecha=self.hoy, cantidad=1, nota="consumo", autorizado_por="Ana",
+        )
         cobro = Cobro.objects.create(fecha=self.hoy, forma_pago=Cobro.TRANSFERENCIA)
         Venta.objects.create(cobro=cobro, producto=self.pan, cantidad=2, precio_unitario=45)
         self.client.force_login(self.eco)
@@ -298,6 +552,7 @@ class IpvTests(TestCase):
                                                                "hasta": self.hoy.isoformat()}).json()
         self.assertEqual(historial["gastos"][0]["nota"], "consumo")
         self.assertEqual(historial["gastos"][0]["importe"], 45)
+        self.assertEqual(historial["gastos"][0]["autorizado_por"], "Ana")
         self.client.force_login(self.dep)
         self.assertEqual(self.client.get(reverse("api_reportes")).status_code, 403)
 
@@ -412,7 +667,8 @@ class IpvTests(TestCase):
         self.client.force_login(self.eco)
         archivo = SimpleUploadedFile(
             "vouchers.csv",
-            "codigo\nNUEVO-1\nYA-CARGADO\nNUEVO-2\n".encode("utf-8"),
+            "Reporte de vouchers\nGenerado el 2026-12-14\nSucursal,IPV\nTotal,3\n\nNotas,ignorar\n\n"
+            "NUEVO-1\nYA-CARGADO\nNUEVO-2\n".encode("utf-8"),
             content_type="text/csv",
         )
         respuesta = self.post("importar_vouchers", {"archivo": archivo})

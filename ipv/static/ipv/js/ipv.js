@@ -28,12 +28,15 @@ let fotoTransferenciaToken = 0;
 let procesandoFotoTransferencia = false;
 let fichaAbierta = null;
 let pagoActual = 'efectivo';
+let pedidoPendienteEnCobro = null;
 let enviando = false;
 let restaurandoBorradorVenta = false;
 let depVouchers = [];
 let voucherActual = null;
 let depCart = {};
 let depSales = [];
+let pedidosPendientes = [];
+let errorPedidosPendientes = '';
 let depActiveView = 'catalog';
 let depActiveFilter = 'Todos';
 let depPaymentFilter = 'ALL';
@@ -107,6 +110,7 @@ async function refrescar(silencioso = true) {
         turno = r.turno;
         render();
         if (ES_DEPENDIENTA) refrescarVentasDelDia();
+        if (!ES_PRESIDENCIA) refrescarPedidosPendientes();
         if (!silencioso) notify('Datos actualizados', 'info');
     } catch (e) {
         if (!silencioso) notify(e.message, 'error');
@@ -183,10 +187,12 @@ function render() {
             ${celdaNumero(f, 'entradas', r, 'D', 'text-slate-800')}
             ${celdaNumero(f, 'existencia', r, 'E', 'font-bold text-brand-900 bg-blue-50/40')}
             ${celdaNumero(f, 'gastos', r, 'F', 'text-amber-700')}
-            ${celdaNumero(f, 'final', r, 'G', `font-bold bg-blue-50/40 ${claseFinal}`)}
-            ${celdaNumero(f, 'ventas', r, 'H', 'text-slate-800')}
-            ${celdaEditable(f, 'precio', r, 'I', 'text-slate-800', 'number', 'step="0.01" min="0"')}
-            <td class="p-2 text-right font-mono font-bold text-brand-900 bg-blue-50/40" data-id="${f.id}" data-field="importe" data-cell="J${r}">${n(f.importe)}</td>
+            ${celdaNumero(f, 'pedidos_pendientes', r, 'G', 'text-amber-700')}
+            ${celdaNumero(f, 'importe_pendiente', r, 'H', 'text-amber-700')}
+            ${celdaNumero(f, 'final', r, 'I', `font-bold bg-blue-50/40 ${claseFinal}`)}
+            ${celdaNumero(f, 'ventas', r, 'J', 'text-slate-800')}
+            ${celdaEditable(f, 'precio', r, 'K', 'text-slate-800', 'number', 'step="0.01" min="0"')}
+            <td class="p-2 text-right font-mono font-bold text-brand-900 bg-blue-50/40" data-id="${f.id}" data-field="importe" data-cell="L${r}">${n(f.importe)}</td>
             <td class="p-2 text-center">
                 <div class="flex items-center justify-center gap-1">
                     <button onclick="verFicha(${f.id})" title="Ver ficha de producto" class="text-slate-400 hover:text-brand-600 p-1 rounded transition">
@@ -198,7 +204,7 @@ function render() {
     });
 
     if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="13" class="p-10 text-center text-slate-400 font-medium">No hay productos para mostrar.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="15" class="p-10 text-center text-slate-400 font-medium">No hay productos para mostrar.</td></tr>`;
     }
 
     renderPie(rows);
@@ -225,6 +231,8 @@ function renderPie(rows) {
             ${celda(suma(rows, 'entradas'))}
             ${celda(suma(rows, 'existencia'), 'text-brand-900')}
             ${celda(suma(rows, 'gastos'), 'text-amber-700')}
+            ${celda(suma(rows, 'pedidos_pendientes'), 'text-amber-700')}
+            ${celda(suma(rows, 'importe_pendiente'), 'text-amber-700')}
             ${celda(suma(rows, 'final'), 'text-brand-900')}
             ${celda(suma(rows, 'ventas'))}
             <td class="p-2"></td>
@@ -398,13 +406,18 @@ function switchDependientaTab(tab) {
     depActiveView = tab;
     const catalogo = tab === 'catalog';
     const carrito = tab === 'cart';
+    const ventas = tab === 'sales';
+    const pendientes = tab === 'pending';
     $('depViewCatalog').classList.toggle('hidden', !catalogo);
     $('depViewCart').classList.toggle('hidden', !carrito);
-    $('depViewSales').classList.toggle('hidden', tab !== 'sales');
+    $('depViewSales').classList.toggle('hidden', !ventas);
+    $('depViewPending').classList.toggle('hidden', !pendientes);
     $('depNavCatalog').className = `flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl ${catalogo ? 'text-brand font-semibold' : 'text-brandMuted font-medium'} text-xs transition`;
     $('depNavCart').className = `relative flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl ${carrito ? 'text-brand font-semibold' : 'text-brandMuted font-medium'} text-xs transition`;
-    $('depNavSales').className = `flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl ${tab === 'sales' ? 'text-brand font-semibold' : 'text-brandMuted font-medium'} text-xs transition`;
+    $('depNavSales').className = `flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl ${ventas ? 'text-brand font-semibold' : 'text-brandMuted font-medium'} text-xs transition`;
+    $('depNavPending').className = `flex-1 flex flex-col items-center gap-1 py-1.5 rounded-xl ${pendientes ? 'text-brand font-semibold' : 'text-brandMuted font-medium'} text-xs transition`;
     $('depMainScroll').scrollTo({ top: 0, behavior: 'smooth' });
+    if (pendientes) refrescarPedidosPendientes();
     updateDepCartUI();
 }
 
@@ -417,6 +430,113 @@ async function refrescarVentasDelDia() {
     } catch (e) {
         $('depSalesList').innerHTML = `<p class="text-sm text-rose-600 text-center py-4">${esc(e.message)}</p>`;
     }
+}
+
+async function refrescarPedidosPendientes() {
+    try {
+        const respuesta = await api(URLS.pedidosPendientes);
+        pedidosPendientes = respuesta.pedidos;
+        errorPedidosPendientes = '';
+        renderPedidosPendientes();
+    } catch (error) {
+        errorPedidosPendientes = error.message;
+        pedidosPendientes = [];
+        renderPedidosPendientes();
+    }
+}
+
+function pedidosPendientesHtml() {
+    if (errorPedidosPendientes) {
+        return `<p class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">${esc(errorPedidosPendientes)}</p>`;
+    }
+    if (!pedidosPendientes.length) {
+        return '<div class="rounded-2xl border border-slate-300 bg-slate-50 p-4 text-center"><p class="font-semibold text-slate-700">Todo al día</p><p class="mt-1 text-sm text-slate-500">No hay pedidos pendientes de pago.</p></div>';
+    }
+    return pedidosPendientes.map((pedido) => `
+        <article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-amber-300">
+            <div class="flex items-start justify-between gap-3 border-b border-amber-100 bg-amber-50 px-4 py-3">
+                <div class="min-w-0">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-amber-700">Pedido pendiente · #${pedido.id}</p>
+                    <p class="mt-0.5 truncate font-bold text-slate-800">${esc(pedido.nombre_cliente)}</p>
+                    <p class="mt-1 text-[11px] text-slate-500">${esc(pedido.fecha)} · ${esc(pedido.hora)} · Registró: ${esc(pedido.usuario || '—')}</p>
+                </div>
+                <span class="shrink-0 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-[10px] font-bold text-amber-800">Por cobrar</span>
+            </div>
+            <div class="space-y-2 p-4">
+                <ul class="space-y-2">
+                    ${pedido.lineas.map((linea) => `
+                        <li class="flex items-center gap-2 rounded-xl bg-slate-50 px-2.5 py-2 text-xs">
+                            <span class="shrink-0 rounded-md bg-white px-2 py-1 font-bold text-slate-700 shadow-sm">${n(linea.cantidad)}×</span>
+                            <span class="min-w-0 flex-1 text-slate-700">${esc(linea.producto)}</span>
+                            <span class="shrink-0 font-semibold text-slate-600">${money(linea.importe)}</span>
+                        </li>`).join('')}
+                </ul>
+                <div class="flex flex-col gap-3 border-t border-slate-200 pt-4">
+                    <div>
+                        <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Total pendiente</p>
+                        <strong class="text-lg leading-tight text-brand-800">${money(pedido.total)}</strong>
+                    </div>
+                    <button type="button" onclick="abrirCobroPedido(${pedido.id})" ${puedeRegistrar() ? '' : 'disabled'}
+                        class="w-full rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm transition ${puedeRegistrar() ? 'bg-emerald-600 hover:bg-emerald-700' : 'cursor-not-allowed bg-slate-400'}">
+                        ${puedeRegistrar() ? 'Marcar como pagado' : 'Turno no abierto'}
+                    </button>
+                </div>
+            </div>
+        </article>`).join('');
+}
+
+function renderPedidosPendientes() {
+    const cantidad = pedidosPendientes.length;
+    const badge = $('pedidosPendientesBadge');
+    if (badge) {
+        badge.textContent = String(cantidad);
+        badge.classList.toggle('hidden', cantidad === 0);
+    }
+    const depBadge = $('depPendingBadge');
+    if (depBadge) {
+        depBadge.textContent = String(cantidad);
+        depBadge.classList.toggle('hidden', cantidad === 0);
+    }
+    if ($('depPendingList')) $('depPendingList').innerHTML = pedidosPendientesHtml();
+}
+
+async function abrirPedidosPendientes() {
+    await refrescarPedidosPendientes();
+    abrirDrawer({
+        titulo: 'Pedidos pendientes',
+        subtitulo: 'Pedidos entregados que aún no se han pagado',
+        icono: 'clock-3',
+        html: `<div class="space-y-3">${pedidosPendientesHtml()}</div>`,
+    });
+}
+
+function abrirCobroPedido(id) {
+    if (bloquearSiNoPuede()) return;
+    if (drawerAbierto()) cerrarDrawer();
+    const pedido = pedidosPendientes.find((item) => item.id === id);
+    if (!pedido) {
+        notify('El pedido ya no está pendiente. Actualiza la lista.', 'error');
+        refrescarPedidosPendientes();
+        return;
+    }
+
+    abrirVenta();
+    pedidoPendienteEnCobro = pedido.id;
+    $('ventaModalTitulo').textContent = 'Cobrar pedido pendiente';
+    $('ventaPendienteToggle').classList.add('hidden');
+    $('ventaClienteBox').classList.add('hidden');
+    $('ventaProductos').classList.add('hidden');
+    $('ventaPedidoPendienteInfo').innerHTML = `
+        <p class="font-bold text-amber-900">${esc(pedido.nombre_cliente)}</p>
+        <p class="text-[11px] text-amber-800 mt-1">Pedido del ${esc(pedido.fecha)} · ${esc(pedido.hora)}</p>
+        <ul class="mt-2 space-y-1 text-xs text-slate-700">
+            ${pedido.lineas.map((linea) => `<li>${n(linea.cantidad)} × ${esc(linea.producto)} · ${money(linea.importe)}</li>`).join('')}
+        </ul>`;
+    $('ventaPedidoPendienteInfo').classList.remove('hidden');
+    $('ventaPagoBox').classList.remove('hidden');
+    $('ventaTotalLabel').textContent = 'Total del pedido';
+    $('ventaTotal').textContent = money(pedido.total);
+    $('ventaGuardar').textContent = 'Marcar como pagado';
 }
 
 function renderDepSales() {
@@ -452,6 +572,8 @@ function renderDepSales() {
                 <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${c.forma_pago === 'transferencia' ? 'bg-indigo-100 text-brand' : 'bg-emerald-100 text-emerald-800'}">${esc(c.forma_pago_texto)}</span>
             </div>
             <p class="text-xs text-brandMuted line-clamp-1 mb-2.5">${c.lineas.map((l) => `${n(l.cantidad)}× ${esc(l.producto)}`).join(', ')}</p>
+            ${c.pedido_pendiente ? `<p class="text-[11px] text-amber-700 mb-2">Pago de pedido pendiente de ${esc(c.pedido_pendiente)}</p>` : ''}
+            ${c.forma_pago === 'transferencia' ? `<p class="text-[11px] text-brandMuted mb-2">Autorizó: ${esc(c.transferencia_autorizada_por || 'No registrado')} · Realizó: ${esc(c.transferencia_realizada_por || 'No registrado')}</p>` : ''}
             <div class="flex justify-between items-center pt-2 border-t border-brand/10">
                 <span class="text-[11px] font-medium ${c.forma_pago === 'transferencia' ? (c.foto ? 'text-emerald-700' : 'text-amber-700') : 'text-brandMuted'}">
                     ${c.forma_pago === 'transferencia' ? (c.foto ? 'Comprobante adjunto' : 'Sin foto adjunta') : 'Cobro directo en caja'}
@@ -488,6 +610,12 @@ function abrirDetalleCobro(id) {
         ? `<img src="${esc(cobro.foto)}" alt="Comprobante de transferencia" class="w-full h-44 object-cover rounded-2xl border border-brand/15 mt-3">`
         : cobro.forma_pago === 'transferencia'
             ? '<p class="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">Venta registrada sin foto de comprobante.</p>' : '';
+    const datosTransferencia = cobro.forma_pago === 'transferencia'
+        ? `<div class="text-xs text-brandMuted space-y-1 mb-3">
+            <p>Autorizada por: <b class="text-brandDark">${esc(cobro.transferencia_autorizada_por || 'No registrado')}</b></p>
+            <p>Realizada por: <b class="text-brandDark">${esc(cobro.transferencia_realizada_por || 'No registrado')}</b></p>
+        </div>`
+        : '';
     $('depTicketContent').innerHTML = `
         <div class="flex justify-between items-center mb-3">
             <div><span class="text-[11px] font-semibold uppercase tracking-wider text-brandMuted">Comprobante de operación</span><h3 class="font-serif text-2xl text-brandDark">Venta #${cobro.id}</h3></div>
@@ -496,7 +624,9 @@ function abrirDetalleCobro(id) {
         <div class="bg-white rounded-2xl p-4 border border-brand/15 mb-4">
             <div class="flex justify-between text-xs text-brandMuted pb-3 mb-2 border-b border-brand/15"><span>Fecha: <b class="text-brandDark">${data.fecha}</b></span><span>Hora: <b class="text-brandDark">${esc(cobro.hora)}</b></span></div>
             <div class="mb-3">${filas}</div>
+            ${cobro.pedido_pendiente ? `<p class="text-xs text-amber-800 mb-2">Pedido pendiente de: <b>${esc(cobro.pedido_pendiente)}</b></p>` : ''}
             <div class="flex justify-between items-center text-xs mb-1"><span class="text-brandMuted">Método de pago</span><span class="font-semibold text-brandDark">${esc(cobro.forma_pago_texto)}</span></div>
+            ${datosTransferencia}
             <div class="flex justify-between items-center pt-2 border-t border-brand/15"><span class="text-sm font-bold text-brandDark">Total cobrado</span><span class="text-lg font-bold text-brand">${money(cobro.total)}</span></div>
         </div>${comprobante}
         <button onclick="cerrarDetalleCobro()" class="w-full h-12 rounded-2xl bg-brand text-white font-semibold text-sm mt-4">Cerrar detalle</button>`;
@@ -599,14 +729,16 @@ function formulaDe(f, campo) {
         case 'precio': return String(data.fecha === HOY ? f.precio_actual : f.precio);
         case 'inicial': return `=${f.inicial}   · final del día anterior`;
         case 'entradas': return `=${f.entradas}   · suma de entradas del día`;
-        case 'existencia': return `=${f.inicial}+${f.entradas}`;
+        case 'existencia': return `=${f.inicial}+${f.entradas}-${f.preparados}   · cantidad total después de preparaciones`;
         case 'gastos': return `=${f.gastos}   · suma de gastos del día (no se cobran)`;
-        case 'final': return `=${f.existencia}-${f.gastos}-${f.ventas}`;
-        case 'ventas': return `=${f.ventas}   · suma de ventas del día`;
+        case 'pedidos_pendientes':
+            return `=${f.pedidos_pendientes}   · unidades entregadas como pendientes en esta fecha`;
+        case 'importe_pendiente':
+            return `=${f.importe_pendiente}   · importe al entregar los pedidos pendientes`;
+        case 'final': return `=${f.existencia}-${f.gastos}-${f.pedidos_pendientes}-${f.ventas}`;
+        case 'ventas': return `=${f.ventas}   · ventas directas que descuentan inventario en esta fecha`;
         case 'importe':
-            return Math.abs(f.ventas * f.precio - f.importe) < 0.005
-                ? `=${f.ventas}*${f.precio}`
-                : `=SUMA(cantidad x precio vigente al vender) = ${f.importe}`;
+            return `=${f.importe} CUP cobrados en esta fecha (incluye pagos de pedidos pendientes anteriores)`;
         default: return '';
     }
 }
@@ -706,6 +838,7 @@ function cerrarModal(id) {
     if (id === 'modalVenta') {
         borrarBorradorVenta();
         limpiarFotoTransferencia();
+        pedidoPendienteEnCobro = null;
     }
 }
 
@@ -737,17 +870,23 @@ function borrarBorradorVenta() {
 }
 
 function guardarBorradorVenta(fotoPendiente = false) {
+    if (pedidoPendienteEnCobro) return;
     if (restaurandoBorradorVenta || $('modalVenta').classList.contains('hidden')) return;
     const lineas = lineasVentaActuales();
     if (!lineas.length) {
         borrarBorradorVenta();
         return;
     }
+    const pendiente = $('ventaEsPendiente').checked;
     const borrador = {
         fecha: data.fecha,
         forma_pago: pagoActual,
+        pendiente,
+        nombre_cliente: pendiente ? $('ventaNombreCliente').value : '',
         lineas,
-        fotoPendiente: pagoActual === 'transferencia'
+        transferencia_autorizada_por: pagoActual === 'transferencia' ? $('ventaAutorizadaPor').value : '',
+        transferencia_realizada_por: pagoActual === 'transferencia' ? $('ventaRealizadaPor').value : '',
+        fotoPendiente: !pendiente && pagoActual === 'transferencia'
             && (fotoPendiente || Boolean(fotoTransferenciaBlob || procesandoFotoTransferencia))
     };
     try {
@@ -772,6 +911,7 @@ function restaurarBorradorVenta() {
     const formasValidas = ['efectivo', 'transferencia'];
     const valido = borrador && typeof borrador.fecha === 'string'
         && formasValidas.includes(borrador.forma_pago)
+        && (borrador.pendiente === undefined || typeof borrador.pendiente === 'boolean')
         && Array.isArray(borrador.lineas)
         && borrador.lineas.every((linea) =>
             linea && Number.isInteger(linea.producto) && Number.isInteger(linea.cantidad) && linea.cantidad > 0
@@ -793,6 +933,12 @@ function restaurarBorradorVenta() {
 
     restaurandoBorradorVenta = true;
     abrirVenta();
+    $('ventaEsPendiente').checked = Boolean(borrador.pendiente);
+    $('ventaNombreCliente').value = typeof borrador.nombre_cliente === 'string' ? borrador.nombre_cliente : '';
+    $('ventaAutorizadaPor').value = typeof borrador.transferencia_autorizada_por === 'string'
+        ? borrador.transferencia_autorizada_por : '';
+    $('ventaRealizadaPor').value = typeof borrador.transferencia_realizada_por === 'string'
+        ? borrador.transferencia_realizada_por : '';
     let restauradas = 0;
     let cantidadesAjustadas = 0;
     borrador.lineas.forEach((linea) => {
@@ -804,6 +950,7 @@ function restaurarBorradorVenta() {
         restauradas += 1;
     });
     elegirPago(borrador.forma_pago);
+    actualizarModoVentaPendiente();
     totalVenta();
     restaurandoBorradorVenta = false;
 
@@ -816,7 +963,9 @@ function restaurarBorradorVenta() {
     notify(
         borrador.fotoPendiente
             ? 'Borrador recuperado. Selecciona la foto de nuevo y pulsa Cobrar.'
-            : 'Borrador de venta recuperado. Revisa los datos y pulsa Cobrar.',
+            : borrador.pendiente
+                ? 'Borrador de pedido pendiente recuperado. Revisa los datos y pulsa Guardar pendiente.'
+                : 'Borrador de venta recuperado. Revisa los datos y pulsa Cobrar.',
         'info'
     );
     if (cantidadesAjustadas) notify('Algunas cantidades se ajustaron a las existencias actuales.', 'info');
@@ -914,10 +1063,13 @@ function abrirMovimiento(tipo) {
     $('movTitulo').textContent = esGasto ? 'Registrar Gasto (cuenta casa)' : 'Registrar Entrada';
     setIcono('movIcono', esGasto ? 'package-minus' : 'package-plus', 'w-5 h-5 text-brand-300');
     $('movNotaLabel').textContent = esGasto ? 'Motivo (opcional)' : 'Nota (opcional)';
+    $('movAutorizadoBox').classList.toggle('hidden', !esGasto);
+    $('movAutorizado').required = esGasto;
     $('movGuardar').textContent = esGasto ? 'Registrar Gasto' : 'Registrar Entrada';
     $('movProducto').innerHTML = opcionesProductos();
     $('movCantidad').value = '';
     $('movNota').value = '';
+    $('movAutorizado').value = '';
     actualizarDisponible();
     abrirModal('modalMov');
     setTimeout(() => $('movCantidad').focus(), 50);
@@ -925,9 +1077,19 @@ function abrirMovimiento(tipo) {
 
 function actualizarDisponible() {
     const p = $('movDisponible');
-    if ($('movTipo').value !== 'gasto') { p.classList.add('hidden'); return; }
+    const tipo = $('movTipo').value;
     const f = data.filas.find((x) => x.id === Number($('movProducto').value));
-    p.textContent = f ? `Disponible: ${n(f.final)} ${f.unidad.toLowerCase()}` : '';
+    if (tipo === 'gasto') {
+        p.textContent = f ? `Disponible: ${n(f.final)} ${f.unidad.toLowerCase()}` : '';
+    } else if (tipo === 'entrada' && f && f.es_variante_pan) {
+        const pan = data.filas.find((x) => x.es_pan_base);
+        p.textContent = pan
+            ? `Pan simple disponible para preparar: ${n(pan.final)} unidades.`
+            : 'No se encontró el producto Pan para esta preparación.';
+    } else {
+        p.classList.add('hidden');
+        return;
+    }
     p.classList.remove('hidden');
 }
 
@@ -958,6 +1120,7 @@ $('formMov').addEventListener('submit', async (ev) => {
     fd.append('producto', $('movProducto').value);
     fd.append('cantidad', $('movCantidad').value);
     fd.append('nota', $('movNota').value);
+    if (tipo === 'gasto') fd.append('autorizado_por', $('movAutorizado').value);
     fd.append('fecha', data.fecha);
     const ok = await enviarFormulario(URLS[tipo], fd, $('movGuardar'));
     if (ok) cerrarModal('modalMov');
@@ -967,6 +1130,14 @@ $('movProducto').addEventListener('change', actualizarDisponible);
 /* ---- venta ---- */
 function abrirVenta(productoSeleccionado = null) {
     if (bloquearSiNoPuede()) return;
+    pedidoPendienteEnCobro = null;
+    $('ventaModalTitulo').textContent = 'Registrar Venta';
+    $('ventaEsPendiente').checked = false;
+    $('ventaNombreCliente').value = '';
+    $('ventaPendienteToggle').classList.remove('hidden');
+    $('ventaPedidoPendienteInfo').classList.add('hidden');
+    $('ventaPagoBox').classList.remove('hidden');
+    $('ventaProductos').classList.remove('hidden');
     if (productoSeleccionado !== null) {
         const producto = data.filas.find((fila) => fila.id === Number(productoSeleccionado));
         if (producto && (depCart[producto.id] || 0) < producto.final) {
@@ -974,6 +1145,8 @@ function abrirVenta(productoSeleccionado = null) {
         }
     }
     limpiarFotoTransferencia();
+    $('ventaAutorizadaPor').value = '';
+    $('ventaRealizadaPor').value = '';
     $('ventaLineas').innerHTML = data.filas.map((f) => {
         const agotado = f.final <= 0;
         const cantidadInicial = Math.min(depCart[f.id] || 0, Math.max(f.final, 0));
@@ -996,6 +1169,7 @@ function abrirVenta(productoSeleccionado = null) {
         </div>`;
     }).join('');
     elegirPago(pagoActual);
+    actualizarModoVentaPendiente();
     totalVenta();
     abrirModal('modalVenta');
 }
@@ -1049,12 +1223,44 @@ function elegirPago(forma) {
     pagoActual = forma;
     const on = 'border-brand-600 bg-brand-50 text-brand-800';
     const off = 'border-slate-200 text-slate-600 hover:bg-slate-50';
+    const pendiente = $('ventaEsPendiente').checked && !pedidoPendienteEnCobro;
     $('pagoEfectivo').className = `border-2 rounded-xl px-3 py-3 flex items-center justify-center gap-2 font-semibold transition ${forma === 'efectivo' ? on : off}`;
     $('pagoTransferencia').className = `border-2 rounded-xl px-3 py-3 flex items-center justify-center gap-2 font-semibold transition ${forma === 'transferencia' ? on : off}`;
-    $('ventaFotoBox').classList.toggle('hidden', forma !== 'transferencia');
+    $('ventaDatosTransferencia').classList.toggle('hidden', forma !== 'transferencia' || pendiente);
+    $('ventaAutorizadaPor').required = forma === 'transferencia' && !pendiente;
+    $('ventaRealizadaPor').required = forma === 'transferencia' && !pendiente;
+    $('ventaFotoBox').classList.toggle('hidden', forma !== 'transferencia' || pendiente);
+    if (!pedidoPendienteEnCobro) {
+        $('ventaPagoBox').classList.toggle('hidden', pendiente);
+        $('ventaGuardar').textContent = pendiente ? 'Guardar pendiente' : 'Cobrar';
+        $('ventaTotalLabel').textContent = pendiente ? 'Total del pedido' : 'Total a cobrar';
+    }
     guardarBorradorVenta(Boolean(fotoTransferenciaBlob || procesandoFotoTransferencia));
     if (ES_DEPENDIENTA) updateDepCartUI();
 }
+
+function actualizarModoVentaPendiente() {
+    const pendiente = $('ventaEsPendiente').checked && !pedidoPendienteEnCobro;
+    $('ventaClienteBox').classList.toggle('hidden', !pendiente);
+    $('ventaNombreCliente').required = pendiente;
+    $('ventaPagoBox').classList.toggle('hidden', pendiente);
+    $('ventaAutorizadaPor').required = !pendiente && pagoActual === 'transferencia';
+    $('ventaRealizadaPor').required = !pendiente && pagoActual === 'transferencia';
+    $('ventaDatosTransferencia').classList.toggle('hidden', pendiente || pagoActual !== 'transferencia');
+    $('ventaFotoBox').classList.toggle('hidden', pendiente || pagoActual !== 'transferencia');
+    $('ventaGuardar').textContent = pendiente ? 'Guardar pendiente' : 'Cobrar';
+    $('ventaTotalLabel').textContent = pendiente ? 'Total del pedido' : 'Total a cobrar';
+}
+
+$('ventaEsPendiente').addEventListener('change', () => {
+    actualizarModoVentaPendiente();
+    guardarBorradorVenta();
+});
+$('ventaNombreCliente').addEventListener('input', () => guardarBorradorVenta());
+
+['ventaAutorizadaPor', 'ventaRealizadaPor'].forEach((id) => {
+    $(id).addEventListener('input', () => guardarBorradorVenta());
+});
 
 function seleccionarFotoTransferencia() {
     if (procesandoFotoTransferencia) return;
@@ -1176,6 +1382,32 @@ $('formVenta').addEventListener('submit', async (ev) => {
         notify('Espera a que termine el procesamiento de la foto.', 'info');
         return;
     }
+    if (pedidoPendienteEnCobro) {
+        if (pagoActual === 'transferencia' && !fotoTransferenciaBlob) {
+            if (!confirm('No has tomado la foto de la transferencia. ¿Registrar el pago sin foto?')) return;
+        }
+        const fd = new FormData();
+        fd.append('forma_pago', pagoActual);
+        fd.append('fecha', data.fecha);
+        if (pagoActual === 'transferencia' && fotoTransferenciaBlob) {
+            fd.append('foto', fotoTransferenciaBlob, 'transferencia.jpg');
+        }
+        if (pagoActual === 'transferencia') {
+            fd.append('transferencia_autorizada_por', $('ventaAutorizadaPor').value);
+            fd.append('transferencia_realizada_por', $('ventaRealizadaPor').value);
+        }
+        const url = URLS.pagarPedidoPendiente.replace('/0/', `/${pedidoPendienteEnCobro}/`);
+        const ok = await enviarFormulario(url, fd, $('ventaGuardar'));
+        if (ok) {
+            depCart = {};
+            pagoActual = 'efectivo';
+            cerrarModal('modalVenta');
+            if (drawerAbierto()) cerrarDrawer();
+            if (ES_DEPENDIENTA) renderDependienta(filasVisibles());
+        }
+        return;
+    }
+
     const lineas = [];
     document.querySelectorAll('#ventaLineas input[data-linea]').forEach((inp) => {
         const cantidad = Number(inp.value) || 0;
@@ -1183,17 +1415,32 @@ $('formVenta').addEventListener('submit', async (ev) => {
     });
     if (!lineas.length) { notify('Agrega al menos un producto a la venta.', 'error'); return; }
 
-    if (pagoActual === 'transferencia' && !fotoTransferenciaBlob) {
+    const esPendiente = $('ventaEsPendiente').checked;
+    if (esPendiente && !$('ventaNombreCliente').value.trim()) {
+        notify('Escribe el nombre de la persona que se lleva el pedido.', 'error');
+        $('ventaNombreCliente').focus();
+        return;
+    }
+    if (!esPendiente && pagoActual === 'transferencia' && !fotoTransferenciaBlob) {
         if (!confirm('No has tomado la foto de la transferencia. ¿Registrar la venta sin foto?')) return;
     }
-    guardarBorradorVenta(pagoActual === 'transferencia' && !fotoTransferenciaBlob);
+    if (!esPendiente) guardarBorradorVenta(pagoActual === 'transferencia' && !fotoTransferenciaBlob);
     const fd = new FormData();
-    fd.append('forma_pago', pagoActual);
     fd.append('lineas', JSON.stringify(lineas));
-    if (pagoActual === 'transferencia' && fotoTransferenciaBlob) {
+    fd.append('fecha', data.fecha);
+    if (esPendiente) {
+        fd.append('pendiente', '1');
+        fd.append('nombre_cliente', $('ventaNombreCliente').value.trim());
+    } else {
+        fd.append('forma_pago', pagoActual);
+    }
+    if (!esPendiente && pagoActual === 'transferencia' && fotoTransferenciaBlob) {
         fd.append('foto', fotoTransferenciaBlob, 'transferencia.jpg');
     }
-    fd.append('fecha', data.fecha);
+    if (!esPendiente && pagoActual === 'transferencia') {
+        fd.append('transferencia_autorizada_por', $('ventaAutorizadaPor').value);
+        fd.append('transferencia_realizada_por', $('ventaRealizadaPor').value);
+    }
     const ok = await enviarFormulario(URLS.venta, fd, $('ventaGuardar'));
     if (ok) {
         depCart = {};
@@ -1290,8 +1537,11 @@ function verFicha(id) {
         <div class="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-200 text-xs">
             ${fila('Cantidad inicial', n(f.inicial))}
             ${fila('Entradas', n(f.entradas))}
-            ${fila('Existencia total', n(f.existencia), 'bg-blue-50/40')}
+            ${fila('Cantidad total', n(f.existencia), 'bg-blue-50/40')}
             ${fila('Gastos', n(f.gastos))}
+            ${f.es_pan_base ? fila('Panes usados para preparar variantes', n(f.preparados)) : ''}
+            ${fila('Pedidos pendientes entregados', n(f.pedidos_pendientes))}
+            ${fila('Importe de pedidos pendientes', money(f.importe_pendiente))}
             ${fila('Ventas', n(f.ventas))}
             ${fila('Cantidad final', n(f.final), 'bg-blue-50/40')}
         </div>`;
@@ -1370,7 +1620,7 @@ function pintarMovimientos(m) {
         <div class="flex items-center justify-between gap-2 px-4 py-2.5">
             <div class="min-w-0">
                 <p class="font-semibold text-slate-800 truncate">${n(x.cantidad)} x ${esc(x.producto)}</p>
-                <p class="text-[11px] text-slate-400">${esc(x.hora)} · ${esc(x.usuario)}${x.nota ? ' · ' + esc(x.nota) : ''}${tipo === 'gasto' ? ` · ${n(x.cantidad)} ${esc(x.unidad)}; estimado a precio actual: ${money(x.importe)}` : ''}</p>
+                <p class="text-[11px] text-slate-400">${esc(x.hora)} · ${esc(x.usuario)}${x.nota ? ' · ' + esc(x.nota) : ''}${tipo === 'gasto' ? ` · Autoriza: ${esc(x.autorizado_por)} · ${n(x.cantidad)} ${esc(x.unidad)}; estimado a precio actual: ${money(x.importe)}` : ''}${tipo === 'entrada' && x.cantidad_pan_consumido ? ` · Preparación: consume ${n(x.cantidad_pan_consumido)} Pan` : ''}</p>
             </div>
             ${botonEliminar(tipo, x.id, puede)}
         </div>`).join('') : `<p class="px-4 py-3 text-slate-400">${vacio}</p>`;
@@ -1393,6 +1643,8 @@ function pintarMovimientos(m) {
                 </ul>
                 ${c.foto ? `<button onclick="abrirVisor('${esc(c.foto)}')" title="Ver foto de la transferencia"><img src="${esc(c.foto)}" alt="Transferencia" class="w-16 h-16 object-cover rounded-lg border border-slate-200"></button>` : ''}
             </div>
+            ${c.pedido_pendiente ? `<p class="text-[11px] text-amber-700">Pago de pedido pendiente de ${esc(c.pedido_pendiente)}</p>` : ''}
+            ${c.forma_pago === 'transferencia' ? `<p class="text-[11px] text-slate-500">Autorizó: ${esc(c.transferencia_autorizada_por || 'No registrado')} · Realizó: ${esc(c.transferencia_realizada_por || 'No registrado')}</p>` : ''}
         </div>`).join('') : `<p class="px-4 py-3 text-slate-400">Sin ventas registradas.</p>`;
 
     const seccion = (titulo, icono, color, cuerpo) => `
@@ -1709,13 +1961,38 @@ function tablaVentasReporte(cobros) {
     if (!ventas.length) return '<p class="text-slate-500 text-sm py-4 text-center">No hay ventas en este período.</p>';
     const filas = ventas.map((c) => {
         const detalle = c.lineas.slice(0, 2).map((l) => `${n(l.cantidad)} × ${esc(l.producto)}`).join('<br>');
-        const descripcion = `${c.fecha} ${c.hora}\n${c.forma_pago}: ${money(c.total)}\n${c.lineas.map((l) => `${n(l.cantidad)} × ${l.producto} · ${money(l.importe)}`).join('\n')}`;
+        const pedidoPendiente = c.pedido_pendiente
+            ? `<br><small>Pedido pendiente de: ${esc(c.pedido_pendiente)}</small>`
+            : '';
+        const datosTransferencia = c.forma_pago === 'transferencia'
+            ? `<br><small>Autorizó: ${esc(c.transferencia_autorizada_por || 'No registrado')} · Realizó: ${esc(c.transferencia_realizada_por || 'No registrado')}</small>`
+            : '';
+        const descripcion = `${c.fecha} ${c.hora}\n${c.forma_pago}: ${money(c.total)}\n${c.pedido_pendiente ? `Pedido pendiente de: ${c.pedido_pendiente}\n` : ''}${c.forma_pago === 'transferencia' ? `Autorizó: ${c.transferencia_autorizada_por || 'No registrado'}\nRealizó: ${c.transferencia_realizada_por || 'No registrado'}\n` : ''}${c.lineas.map((l) => `${n(l.cantidad)} × ${l.producto} · ${money(l.importe)}`).join('\n')}`;
         return `<tr ${atributosTooltipReporte(descripcion)}><td>${esc(c.hora)}<br><small>${esc(c.fecha)}</small></td>
-            <td>${detalle}${c.lineas.length > 2 ? '<br>…' : ''}</td>
+            <td>${detalle}${c.lineas.length > 2 ? '<br>…' : ''}${pedidoPendiente}${datosTransferencia}</td>
             <td>${esc(c.forma_pago)}</td><td class="text-right"><strong>${money(c.total)}</strong></td></tr>`;
     }).join('');
     return `<div class="report-table-scroll"><table class="report-table">
         <thead><tr><th>Hora</th><th>Detalle</th><th>Pago</th><th class="text-right">Monto</th></tr></thead>
+        <tbody>${filas}</tbody>
+    </table></div>`;
+}
+
+function tablaGastosReporte(gastos) {
+    if (!gastos.length) return '<p class="text-slate-500 text-sm py-4 text-center">No hay gastos registrados en este período.</p>';
+    const filas = [...gastos].reverse().map((g) => {
+        const detalle = `${n(g.cantidad)} ${esc(g.unidad)} × ${esc(g.producto)}`;
+        const ayuda = `${g.fecha} ${g.hora}\n${detalle}\nAutoriza: ${g.autorizado_por || '—'}${g.nota ? `\nMotivo: ${g.nota}` : ''}\nImporte estimado: ${money(g.importe)}`;
+        return `<tr ${atributosTooltipReporte(ayuda)}>
+            <td>${esc(g.fecha)}<br><small>${esc(g.hora)}</small></td>
+            <td>${detalle}</td>
+            <td>${esc(g.autorizado_por || '—')}</td>
+            <td>${esc(g.nota || '—')}</td>
+            <td class="text-right"><strong>${money(g.importe)}</strong></td>
+        </tr>`;
+    }).join('');
+    return `<div class="report-table-scroll"><table class="report-table">
+        <thead><tr><th>Fecha / hora</th><th>Producto</th><th>Autorizó</th><th>Motivo</th><th class="text-right">Importe estimado</th></tr></thead>
         <tbody>${filas}</tbody>
     </table></div>`;
 }
@@ -1732,6 +2009,8 @@ function renderComprobantesReporte(cobros) {
             <div class="min-w-0 flex-1">
                 <p class="font-semibold text-slate-800">Cobro #${n(c.id)} · ${money(c.total)}</p>
                 <p class="text-xs text-slate-500">${esc(c.fecha)} · ${esc(c.hora)}</p>
+                ${c.pedido_pendiente ? `<p class="text-xs text-amber-700">Pedido pendiente de: ${esc(c.pedido_pendiente)}</p>` : ''}
+                ${c.forma_pago === 'transferencia' ? `<p class="text-xs text-slate-500">Autorizó: ${esc(c.transferencia_autorizada_por || 'No registrado')} · Realizó: ${esc(c.transferencia_realizada_por || 'No registrado')}</p>` : ''}
                 <a href="${esc(url)}" target="_blank" rel="noopener" class="inline-flex mt-2 text-xs font-semibold text-brand-700 hover:underline">Abrir e imprimir</a>
             </div>
         </article>`;
@@ -1743,8 +2022,10 @@ function renderDashboardReportes(recaudacion, productos, movimientos, desde, has
     const transferencia = recaudacion.filas.filter((f) => f.forma_pago === 'transferencia').reduce((total, f) => total + f.importe, 0);
     const total = efectivo + transferencia;
     const unidades = recaudacion.filas.reduce((suma, f) => suma + f.unidades, 0);
+    const gastos = movimientos.gastos.reduce((suma, g) => suma + g.importe, 0);
     $('reportKpis').innerHTML = [
         ['Ventas totales', money(total)],
+        ['Gastos estimados', money(gastos)],
         ['Unidades vendidas', n(unidades)],
         ['Efectivo', money(efectivo)],
         ['Transferencia', money(transferencia)],
@@ -1754,6 +2035,7 @@ function renderDashboardReportes(recaudacion, productos, movimientos, desde, has
     $('reportTopProducts').innerHTML = graficoProductosReporte(productos.filas);
     $('reportProductTable').innerHTML = tablaProductosReporte(productos.filas);
     $('reportSalesTable').innerHTML = tablaVentasReporte(movimientos.cobros);
+    $('reportExpenses').innerHTML = tablaGastosReporte(movimientos.gastos);
     $('reportReceipts').innerHTML = renderComprobantesReporte(movimientos.cobros);
 
     const etiquetas = { day: 'Hoy', week: 'Semana', month: 'Mes', year: 'Año', range: 'Rango' };
@@ -1818,7 +2100,7 @@ function renderUsuarios() {
             </tr></thead><tbody>${usuariosSistema.map((u) => `<tr class="border-b border-slate-100">
                 <td class="p-3 font-semibold text-slate-800">${esc(u.username)}</td>
                 <td class="p-3"><span>${esc(u.nombre || '—')}</span><br><span class="text-slate-500">${esc(u.email || '')}</span></td>
-                <td class="p-3">${esc({ dependienta: 'Dependienta', economico: 'Económico', presidencia: 'Presidencia', Administrador: 'Administrador' }[u.rol] || 'Sin rol')}</td>
+                <td class="p-3">${esc({ dependienta: 'Dependienta', economico: 'Económico', presidencia: 'Presidencia', secretaria: 'Secretaría', Administrador: 'Administrador' }[u.rol] || 'Sin rol')}</td>
                 <td class="p-3"><span class="${u.activo ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600 bg-slate-100'} px-2 py-1 rounded-full font-semibold">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
                 <td class="p-3 text-right">${u.protegido
                     ? '<span class="text-slate-400">Protegido</span>'
@@ -2033,4 +2315,5 @@ if (ES_DEPENDIENTA) {
     refrescarVentasDelDia();
 }
 if (!ES_PRESIDENCIA) restaurarBorradorVenta();
+if (!ES_PRESIDENCIA) refrescarPedidosPendientes();
 if (ES_DEPENDIENTA) refrescarVentasDelDia();

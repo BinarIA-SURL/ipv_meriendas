@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import CierreTurno, Cobro, Entrada, Gasto, Producto, Venta, VoucherAcceso
+from .models import (
+    CierreTurno, Cobro, Entrada, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto, Venta, VoucherAcceso,
+)
 
 
 @admin.register(Producto)
@@ -26,9 +28,22 @@ class VentaInline(admin.TabularInline):
     extra = 0
 
 
+class LineaPedidoPendienteInline(admin.TabularInline):
+    model = LineaPedidoPendiente
+    extra = 0
+
+
+@admin.register(PedidoPendiente)
+class PedidoPendienteAdmin(admin.ModelAdmin):
+    list_display = ("id", "nombre_cliente", "fecha", "usuario", "creado")
+    list_filter = ("fecha",)
+    search_fields = ("nombre_cliente",)
+    inlines = [LineaPedidoPendienteInline]
+
+
 @admin.register(Cobro)
 class CobroAdmin(admin.ModelAdmin):
-    list_display = ("id", "fecha", "forma_pago", "usuario", "creado")
+    list_display = ("id", "fecha", "forma_pago", "pedido_pendiente", "usuario", "creado")
     list_filter = ("fecha", "forma_pago")
     inlines = [VentaInline]
 

@@ -43,9 +43,50 @@ class MovimientoBase(models.Model):
 class Entrada(MovimientoBase):
     """Mercancía que entra al punto de venta."""
 
+    cantidad_pan_consumido = models.PositiveIntegerField(default=0)
+
 
 class Gasto(MovimientoBase):
     """Producto consumido como cuenta casa: descuenta existencia pero no se cobra."""
+
+    autorizado_por = models.CharField("Persona que autoriza", max_length=120, blank=True)
+
+
+class PedidoPendiente(models.Model):
+    """Productos entregados al cliente y aún no pagados."""
+
+    nombre_cliente = models.CharField(max_length=120)
+    fecha = models.DateField(default=timezone.localdate, db_index=True)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["creado"]
+
+    @property
+    def total(self):
+        return sum((linea.importe for linea in self.lineas.all()), Decimal("0"))
+
+    def __str__(self):
+        return f"Pedido pendiente {self.pk} · {self.nombre_cliente}"
+
+
+class LineaPedidoPendiente(models.Model):
+    pedido = models.ForeignKey(PedidoPendiente, on_delete=models.CASCADE, related_name="lineas")
+    producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="+")
+    cantidad = models.PositiveIntegerField()
+    precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["pedido", "producto"], name="ipv_pedido_producto_unico")
+        ]
+
+    @property
+    def importe(self):
+        return self.cantidad * self.precio_unitario
 
 
 class Cobro(models.Model):
@@ -58,6 +99,11 @@ class Cobro(models.Model):
     fecha = models.DateField(default=timezone.localdate, db_index=True)
     forma_pago = models.CharField(max_length=15, choices=FORMAS_PAGO, default=EFECTIVO)
     foto_transferencia = models.ImageField(upload_to="transferencias/%Y/%m/", blank=True, null=True)
+    transferencia_autorizada_por = models.CharField(max_length=120, blank=True)
+    transferencia_realizada_por = models.CharField(max_length=120, blank=True)
+    pedido_pendiente = models.OneToOneField(
+        PedidoPendiente, null=True, blank=True, on_delete=models.SET_NULL, related_name="cobro"
+    )
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -81,6 +127,7 @@ class Venta(models.Model):
     producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="ventas")
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
+    descuenta_inventario = models.BooleanField(default=True)
 
     def __str__(self):
         return f"{self.producto} x{self.cantidad}"
