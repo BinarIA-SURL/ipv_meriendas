@@ -398,6 +398,9 @@
                 <section class="report-box">
                     <h3>Gastos del período</h3>
                     <p class="text-xs text-slate-500 mb-3">Importe estimado según el precio actual del producto.</p>
+                    <h4 class="text-xs font-bold uppercase tracking-wide text-brand-700 mb-2">Estadísticas por tipo de gasto</h4>
+                    <div id="reportExpenseStats"></div>
+                    <h4 class="text-xs font-bold uppercase tracking-wide text-slate-600 mt-4 mb-2">Detalle de gastos</h4>
                     <div id="reportExpenses"></div>
                 </section>
                 <section class="report-box">
@@ -775,6 +778,14 @@
             </div>
             <form id="formMov" class="p-6 space-y-4 text-xs">
                 <input type="hidden" id="movTipo">
+                <div id="movCategoriaBox" class="hidden">
+                    <label class="block font-semibold text-slate-700 mb-1" for="movCategoriaGasto">Tipo de gasto *</label>
+                    <select id="movCategoriaGasto" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none bg-white">
+                        <option value="cuenta_casa">Cuenta casa</option>
+                        <option value="administrativo">Gasto administrativo</option>
+                        <option value="venta_terceros_factura">Venta a terceros / por factura</option>
+                    </select>
+                </div>
                 <div>
                     <label class="block font-semibold text-slate-700 mb-1">Producto *</label>
                     <select id="movProducto" class="w-full border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none bg-white"></select>
@@ -1070,6 +1081,6 @@
         "exportar": "{% url 'exportar' %}",
         "login": "{% url 'login' %}"
     }</script>
-    <script src="{% static 'ipv/js/ipv.js' %}?v=20261211-9"></script>
+    <script src="{% static 'ipv/js/ipv.js' %}?v=20261214-1"></script>
 </body>
 </html>

@@ -702,13 +702,14 @@ function renderFecha() {
 function renderTurno() {
     const abierto = Boolean(turno && turno.abierto);
     const estado = abierto ? 'Turno abierto' : turno && turno.cerrado ? 'Turno cerrado' : 'Turno sin abrir';
+    const identificador = turno && turno.folio_ipv ? ` · IPV ${turno.folio_ipv}` : '';
     const header = $('turnoEstadoHeader');
-    if (header) header.textContent = estado;
+    if (header) header.textContent = `${estado}${identificador}`;
     const dependientaEstado = $('depTurnoEstado');
     if (dependientaEstado) {
         dependientaEstado.textContent = abierto
             ? `Turno abierto para ${data.fecha}. Puedes registrar ventas.`
-            : `${estado} para ${data.fecha}. Solicita a la económica que lo abra para registrar ventas.`;
+            : `${estado}${identificador} para ${data.fecha}. Solicita a la económica que lo abra para registrar ventas.`;
         dependientaEstado.className = `text-[11px] font-semibold mt-2 ${abierto ? 'text-emerald-700' : 'text-amber-700'}`;
     }
     if ($('btnAbrirTurno')) $('btnAbrirTurno').classList.toggle('hidden', abierto);
@@ -989,6 +990,7 @@ function mostrarResumenTurno(titulo, datos, accion = null) {
     $('turnoResumenContenido').innerHTML = `
         <div class="rounded-xl bg-slate-50 border border-slate-200 px-4">
             ${fila('Estado', datos.abierto ? 'Abierto' : datos.cerrado ? 'Cerrado' : 'Sin abrir')}
+            ${datos.folio_ipv ? fila('ID del IPV', esc(datos.folio_ipv)) : ''}
             ${fila('Abierto por', `${esc(datos.abierto_por || '—')} ${esc(datos.abierto_en || '')}`)}
             ${datos.cerrado ? fila('Cerrado por', `${esc(datos.cerrado_por || '—')} ${esc(datos.cerrado_en || '')}`) : ''}
         </div>
@@ -1060,9 +1062,11 @@ function abrirMovimiento(tipo) {
     if (bloquearSiNoPuede()) return;
     const esGasto = tipo === 'gasto';
     $('movTipo').value = tipo;
-    $('movTitulo').textContent = esGasto ? 'Registrar Gasto (cuenta casa)' : 'Registrar Entrada';
+    $('movTitulo').textContent = esGasto ? 'Registrar Gasto' : 'Registrar Entrada';
     setIcono('movIcono', esGasto ? 'package-minus' : 'package-plus', 'w-5 h-5 text-brand-300');
     $('movNotaLabel').textContent = esGasto ? 'Motivo (opcional)' : 'Nota (opcional)';
+    $('movCategoriaBox').classList.toggle('hidden', !esGasto);
+    $('movCategoriaGasto').value = 'cuenta_casa';
     $('movAutorizadoBox').classList.toggle('hidden', !esGasto);
     $('movAutorizado').required = esGasto;
     $('movGuardar').textContent = esGasto ? 'Registrar Gasto' : 'Registrar Entrada';
@@ -1120,7 +1124,10 @@ $('formMov').addEventListener('submit', async (ev) => {
     fd.append('producto', $('movProducto').value);
     fd.append('cantidad', $('movCantidad').value);
     fd.append('nota', $('movNota').value);
-    if (tipo === 'gasto') fd.append('autorizado_por', $('movAutorizado').value);
+    if (tipo === 'gasto') {
+        fd.append('categoria', $('movCategoriaGasto').value);
+        fd.append('autorizado_por', $('movAutorizado').value);
+    }
     fd.append('fecha', data.fecha);
     const ok = await enviarFormulario(URLS[tipo], fd, $('movGuardar'));
     if (ok) cerrarModal('modalMov');
@@ -1620,7 +1627,7 @@ function pintarMovimientos(m) {
         <div class="flex items-center justify-between gap-2 px-4 py-2.5">
             <div class="min-w-0">
                 <p class="font-semibold text-slate-800 truncate">${n(x.cantidad)} x ${esc(x.producto)}</p>
-                <p class="text-[11px] text-slate-400">${esc(x.hora)} · ${esc(x.usuario)}${x.nota ? ' · ' + esc(x.nota) : ''}${tipo === 'gasto' ? ` · Autoriza: ${esc(x.autorizado_por)} · ${n(x.cantidad)} ${esc(x.unidad)}; estimado a precio actual: ${money(x.importe)}` : ''}${tipo === 'entrada' && x.cantidad_pan_consumido ? ` · Preparación: consume ${n(x.cantidad_pan_consumido)} Pan` : ''}</p>
+                <p class="text-[11px] text-slate-400">${esc(x.hora)} · ${esc(x.usuario)}${x.nota ? ' · ' + esc(x.nota) : ''}${tipo === 'gasto' ? ` · Tipo: ${esc(x.categoria_texto || 'Cuenta casa')} · Autoriza: ${esc(x.autorizado_por)} · ${n(x.cantidad)} ${esc(x.unidad)}; estimado a precio actual: ${money(x.importe)}` : ''}${tipo === 'entrada' && x.cantidad_pan_consumido ? ` · Preparación: consume ${n(x.cantidad_pan_consumido)} Pan` : ''}</p>
             </div>
             ${botonEliminar(tipo, x.id, puede)}
         </div>`).join('') : `<p class="px-4 py-3 text-slate-400">${vacio}</p>`;
@@ -1982,9 +1989,11 @@ function tablaGastosReporte(gastos) {
     if (!gastos.length) return '<p class="text-slate-500 text-sm py-4 text-center">No hay gastos registrados en este período.</p>';
     const filas = [...gastos].reverse().map((g) => {
         const detalle = `${n(g.cantidad)} ${esc(g.unidad)} × ${esc(g.producto)}`;
-        const ayuda = `${g.fecha} ${g.hora}\n${detalle}\nAutoriza: ${g.autorizado_por || '—'}${g.nota ? `\nMotivo: ${g.nota}` : ''}\nImporte estimado: ${money(g.importe)}`;
+        const categoria = g.categoria_texto || 'Cuenta casa';
+        const ayuda = `${g.fecha} ${g.hora}\nTipo: ${categoria}\n${detalle}\nAutoriza: ${g.autorizado_por || '—'}${g.nota ? `\nMotivo: ${g.nota}` : ''}\nImporte estimado: ${money(g.importe)}`;
         return `<tr ${atributosTooltipReporte(ayuda)}>
             <td>${esc(g.fecha)}<br><small>${esc(g.hora)}</small></td>
+            <td>${esc(categoria)}</td>
             <td>${detalle}</td>
             <td>${esc(g.autorizado_por || '—')}</td>
             <td>${esc(g.nota || '—')}</td>
@@ -1992,7 +2001,20 @@ function tablaGastosReporte(gastos) {
         </tr>`;
     }).join('');
     return `<div class="report-table-scroll"><table class="report-table">
-        <thead><tr><th>Fecha / hora</th><th>Producto</th><th>Autorizó</th><th>Motivo</th><th class="text-right">Importe estimado</th></tr></thead>
+        <thead><tr><th>Fecha / hora</th><th>Tipo</th><th>Producto</th><th>Autorizó</th><th>Motivo</th><th class="text-right">Importe estimado</th></tr></thead>
+        <tbody>${filas}</tbody>
+    </table></div>`;
+}
+
+function tablaEstadisticasGastos(gastosPorTipo) {
+    const filas = gastosPorTipo.map((gasto) => `
+        <tr>
+            <td>${esc(gasto.tipo)}</td>
+            <td class="text-right">${n(gasto.registros)}</td>
+            <td class="text-right"><strong>${money(gasto.importe)}</strong></td>
+        </tr>`).join('');
+    return `<div class="report-table-scroll"><table class="report-table">
+        <thead><tr><th>Tipo de gasto</th><th class="text-right">Registros</th><th class="text-right">Importe estimado</th></tr></thead>
         <tbody>${filas}</tbody>
     </table></div>`;
 }
@@ -2035,6 +2057,7 @@ function renderDashboardReportes(recaudacion, productos, movimientos, desde, has
     $('reportTopProducts').innerHTML = graficoProductosReporte(productos.filas);
     $('reportProductTable').innerHTML = tablaProductosReporte(productos.filas);
     $('reportSalesTable').innerHTML = tablaVentasReporte(movimientos.cobros);
+    $('reportExpenseStats').innerHTML = tablaEstadisticasGastos(movimientos.gastos_por_tipo || []);
     $('reportExpenses').innerHTML = tablaGastosReporte(movimientos.gastos);
     $('reportReceipts').innerHTML = renderComprobantesReporte(movimientos.cobros);
 

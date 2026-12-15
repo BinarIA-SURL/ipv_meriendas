@@ -49,6 +49,18 @@ class Entrada(MovimientoBase):
 class Gasto(MovimientoBase):
     """Producto consumido como cuenta casa: descuenta existencia pero no se cobra."""
 
+    CUENTA_CASA = "cuenta_casa"
+    ADMINISTRATIVO = "administrativo"
+    VENTA_TERCEROS_FACTURA = "venta_terceros_factura"
+    CATEGORIAS_GASTO = [
+        (CUENTA_CASA, "Cuenta casa"),
+        (ADMINISTRATIVO, "Gasto administrativo"),
+        (VENTA_TERCEROS_FACTURA, "Venta a terceros / por factura"),
+    ]
+
+    categoria = models.CharField(
+        "Tipo de gasto", max_length=30, choices=CATEGORIAS_GASTO, default=CUENTA_CASA
+    )
     autorizado_por = models.CharField("Persona que autoriza", max_length=120, blank=True)
 
 
@@ -158,11 +170,20 @@ class CierreTurno(models.Model):
         return f"Cierre {self.fecha} · {self.usuario or 'sin usuario'}"
 
 
+class FolioIPVMensual(models.Model):
+    mes = models.DateField(unique=True, editable=False)
+    ultimo_consecutivo = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["mes"]
+
+
 class Turno(models.Model):
     """Turno compartido de una fecha, abierto y cerrado por el usuario económico."""
 
     fecha = models.DateField(db_index=True)
     abierto_en = models.DateTimeField(default=timezone.now)
+    folio_ipv = models.CharField(max_length=20, blank=True, null=True, unique=True, editable=False)
     abierto_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="turnos_abiertos"
     )

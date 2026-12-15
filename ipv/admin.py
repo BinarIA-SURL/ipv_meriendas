@@ -19,8 +19,8 @@ class EntradaAdmin(admin.ModelAdmin):
 
 @admin.register(Gasto)
 class GastoAdmin(admin.ModelAdmin):
-    list_display = ("fecha", "producto", "cantidad", "nota", "usuario")
-    list_filter = ("fecha", "producto")
+    list_display = ("fecha", "categoria", "producto", "cantidad", "nota", "usuario")
+    list_filter = ("fecha", "categoria", "producto")
 
 
 class VentaInline(admin.TabularInline):

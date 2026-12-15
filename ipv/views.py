@@ -12,7 +12,7 @@ from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
-from django.db.models import DecimalField, ExpressionWrapper, F, Max, Sum
+from django.db.models import Count, DecimalField, ExpressionWrapper, F, Max, Sum
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -20,7 +20,8 @@ from django.views.decorators.http import require_GET, require_POST
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .models import (
-    Cobro, Entrada, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto, Turno, Venta, VoucherAcceso,
+    Cobro, Entrada, FolioIPVMensual, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto,
+    Turno, Venta, VoucherAcceso,
 )
 from .services import disponible, es_variante_pan, ipv_del_dia, movimientos_del_dia, producto_pan_base
 
@@ -146,7 +147,7 @@ def resumen_turno(fecha):
     )
     if not turno:
         return {
-            "id": None, "fecha": fecha.isoformat(), "abierto": False, "cerrado": False,
+            "id": None, "folio_ipv": None, "fecha": fecha.isoformat(), "abierto": False, "cerrado": False,
             "abierto_en": "", "abierto_por": "", "cerrado_en": "", "cerrado_por": "",
             "entradas": {"registros": 0, "unidades": 0},
             "gastos": {"registros": 0, "unidades": 0},
@@ -173,6 +174,7 @@ def resumen_turno(fecha):
     importe_transferencia = transferencia.get("importe") or Decimal("0")
     return {
         "id": turno.id,
+        "folio_ipv": turno.folio_ipv,
         "fecha": turno.fecha.isoformat(),
         "abierto": turno.abierto,
         "cerrado": not turno.abierto,
@@ -196,6 +198,15 @@ def resumen_turno(fecha):
             "transferencia": float(importe_transferencia),
         },
     }
+
+
+def siguiente_folio_ipv(fecha):
+    mes = fecha.replace(day=1)
+    contador, _ = FolioIPVMensual.objects.get_or_create(mes=mes)
+    contador = FolioIPVMensual.objects.select_for_update().get(pk=contador.pk)
+    contador.ultimo_consecutivo += 1
+    contador.save(update_fields=("ultimo_consecutivo",))
+    return f"{fecha:%y-%m}-{contador.ultimo_consecutivo:02d}"
 
 
 @require_POST
@@ -229,7 +240,8 @@ def cerrar_turno(request):
             raise ErrorUsuario("No hay un turno abierto para esta fecha.")
         turno.cerrado_en = timezone.now()
         turno.cerrado_por = request.user
-        turno.save(update_fields=("cerrado_en", "cerrado_por"))
+        turno.folio_ipv = siguiente_folio_ipv(turno.fecha)
+        turno.save(update_fields=("cerrado_en", "cerrado_por", "folio_ipv"))
     return JsonResponse({"ok": True, "mensaje": f"Turno del {fecha:%d/%m/%Y} cerrado.", "turno": resumen_turno(fecha)})
 
 
@@ -452,8 +464,13 @@ def _registrar_simple(request, modelo, es_gasto):
         cantidad = entero_positivo(request.POST.get("cantidad"))
         nota = request.POST.get("nota", "").strip()[:120]
         autorizado_por = ""
+        categoria = Gasto.CUENTA_CASA
         cantidad_pan_consumido = 0
         if es_gasto:
+            categoria = request.POST.get("categoria", Gasto.CUENTA_CASA).strip()
+            categorias_validas = {valor for valor, _ in Gasto.CATEGORIAS_GASTO}
+            if categoria not in categorias_validas:
+                raise ErrorUsuario("Selecciona un tipo de gasto válido.")
             autorizado_por = request.POST.get("autorizado_por", "").strip()
             if not autorizado_por:
                 raise ErrorUsuario("Escribe el nombre de la persona que autoriza el gasto.")
@@ -473,6 +490,7 @@ def _registrar_simple(request, modelo, es_gasto):
         campos = {"producto": producto, "fecha": fecha, "cantidad": cantidad, "nota": nota, "usuario": request.user}
         if es_gasto:
             campos["autorizado_por"] = autorizado_por
+            campos["categoria"] = categoria
         elif modelo is Entrada:
             campos["cantidad_pan_consumido"] = cantidad_pan_consumido
         modelo.objects.create(**campos)
@@ -786,6 +804,26 @@ def api_reportes(request):
 
     entradas = Entrada.objects.filter(fecha__gte=desde, fecha__lte=hasta).select_related("producto", "usuario").order_by("creado")
     gastos = Gasto.objects.filter(fecha__gte=desde, fecha__lte=hasta).select_related("producto", "usuario").order_by("creado")
+    importe_gasto_expr = ExpressionWrapper(
+        F("cantidad") * F("producto__precio"),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+    gastos_agrupados = {
+        fila["categoria"]: fila
+        for fila in gastos.order_by().values("categoria").annotate(
+            registros=Count("id"),
+            importe=Sum(importe_gasto_expr),
+        )
+    }
+    gastos_por_tipo = [
+        {
+            "categoria": categoria,
+            "tipo": etiqueta,
+            "registros": gastos_agrupados.get(categoria, {}).get("registros", 0),
+            "importe": float(gastos_agrupados.get(categoria, {}).get("importe") or 0),
+        }
+        for categoria, etiqueta in Gasto.CATEGORIAS_GASTO
+    ]
     cobros = (
         Cobro.objects.filter(fecha__gte=desde, fecha__lte=hasta)
         .select_related("usuario", "pedido_pendiente")
@@ -794,6 +832,7 @@ def api_reportes(request):
     )
     return JsonResponse({
         "ok": True, "tipo": tipo, "desde": desde.isoformat(), "hasta": hasta.isoformat(),
+        "gastos_por_tipo": gastos_por_tipo,
         "entradas": [
             {"fecha": m.fecha.isoformat(), "hora": timezone.localtime(m.creado).strftime("%H:%M"),
              "producto": m.producto.nombre, "cantidad": m.cantidad, "nota": m.nota,
@@ -805,6 +844,7 @@ def api_reportes(request):
             {"fecha": m.fecha.isoformat(), "hora": timezone.localtime(m.creado).strftime("%H:%M"),
              "producto": m.producto.nombre, "cantidad": m.cantidad, "unidad": m.producto.unidad,
              "precio": float(m.producto.precio), "importe": float(m.cantidad * m.producto.precio),
+             "categoria": m.categoria, "categoria_texto": m.get_categoria_display(),
              "nota": m.nota, "usuario": m.usuario.get_username() if m.usuario else "",
              "autorizado_por": m.autorizado_por}
             for m in gastos
@@ -999,11 +1039,13 @@ def exportar_excel(request):
 
     fecha = fecha_consulta(request)
     datos = ipv_del_dia(fecha)
+    ultimo_cierre = Turno.objects.filter(fecha=fecha, folio_ipv__isnull=False).order_by("-cerrado_en").first()
+    identificador = f" · ID del IPV: {ultimo_cierre.folio_ipv}" if ultimo_cierre else ""
 
     wb = Workbook()
     ws = wb.active
     ws.title = "IPV"
-    ws.append([f"IPV Meriendas - {fecha.strftime('%d/%m/%Y')}"])
+    ws.append([f"IPV Meriendas - {fecha.strftime('%d/%m/%Y')}{identificador}"])
     ws["A1"].font = Font(bold=True, size=14)
     ws.append([])
     cabecera = [

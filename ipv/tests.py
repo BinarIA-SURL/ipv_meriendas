@@ -10,7 +10,8 @@ from django.utils import timezone
 from PIL import Image
 
 from .models import (
-    CierreTurno, Cobro, Entrada, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto, Turno, Venta,
+    CierreTurno, Cobro, Entrada, FolioIPVMensual, Gasto, LineaPedidoPendiente, PedidoPendiente, Producto,
+    Turno, Venta,
     VoucherAcceso,
 )
 from .services import ipv_del_dia
@@ -153,7 +154,9 @@ class IpvTests(TestCase):
         self.client.force_login(self.eco)
         pagina = self.client.get(reverse("ipv"))
         self.assertContains(pagina, 'id="movAutorizadoBox"')
-        self.assertContains(pagina, "ipv/js/ipv.js?v=20261211-9")
+        self.assertContains(pagina, 'id="movCategoriaGasto"')
+        self.assertContains(pagina, 'id="reportExpenseStats"')
+        self.assertContains(pagina, "ipv/js/ipv.js?v=20261214-1")
         faltante = self.post("registrar_gasto", {"producto": self.pan.id, "cantidad": 1})
         self.assertEqual(faltante.status_code, 400)
         self.assertEqual(Gasto.objects.count(), 0)
@@ -162,8 +165,67 @@ class IpvTests(TestCase):
             "producto": self.pan.id, "cantidad": 1, "autorizado_por": "Ana López",
         })
         self.assertEqual(guardado.status_code, 200, guardado.content)
+        self.assertEqual(Gasto.objects.get().categoria, Gasto.CUENTA_CASA)
         movimientos = self.client.get(reverse("api_movimientos")).json()["movimientos"]
         self.assertEqual(movimientos["gastos"][0]["autorizado_por"], "Ana López")
+
+    def test_categoria_gasto_se_guarda_y_se_resume_en_estadisticas(self):
+        Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=5)
+        self.client.force_login(self.eco)
+        respuesta = self.post("registrar_gasto", {
+            "producto": self.pan.id,
+            "cantidad": 2,
+            "categoria": Gasto.ADMINISTRATIVO,
+            "autorizado_por": "Ana López",
+        })
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+
+        movimientos = self.client.get(reverse("api_movimientos")).json()["movimientos"]
+        self.assertEqual(movimientos["gastos"][0]["categoria_texto"], "Gasto administrativo")
+
+        reporte = self.client.get(reverse("api_reportes"), {
+            "tipo": "movimientos", "desde": self.hoy.isoformat(), "hasta": self.hoy.isoformat(),
+        }).json()
+        estadisticas = {fila["categoria"]: fila for fila in reporte["gastos_por_tipo"]}
+        self.assertEqual(
+            (estadisticas[Gasto.ADMINISTRATIVO]["registros"], estadisticas[Gasto.ADMINISTRATIVO]["importe"]),
+            (1, 90),
+        )
+        self.assertEqual(estadisticas[Gasto.CUENTA_CASA]["registros"], 0)
+        self.assertEqual(reporte["gastos"][0]["categoria"], Gasto.ADMINISTRATIVO)
+
+        invalido = self.post("registrar_gasto", {
+            "producto": self.pan.id,
+            "cantidad": 1,
+            "categoria": "no_valida",
+            "autorizado_por": "Ana López",
+        })
+        self.assertEqual(invalido.status_code, 400)
+        self.assertEqual(Gasto.objects.count(), 1)
+
+    def test_cierres_turno_reciben_folio_unico_por_mes(self):
+        from openpyxl import load_workbook
+
+        self.client.force_login(self.eco)
+        primer_cierre = self.post("cerrar_turno", {"fecha": self.hoy.isoformat()})
+        self.assertEqual(primer_cierre.status_code, 200, primer_cierre.content)
+        self.assertEqual(primer_cierre.json()["turno"]["folio_ipv"], f"{self.hoy:%y-%m}-01")
+
+        Turno.objects.create(fecha=self.hoy, abierto_por=self.eco)
+        segundo_cierre = self.post("cerrar_turno", {"fecha": self.hoy.isoformat()})
+        self.assertEqual(segundo_cierre.status_code, 200, segundo_cierre.content)
+        self.assertEqual(segundo_cierre.json()["turno"]["folio_ipv"], f"{self.hoy:%y-%m}-02")
+
+        exportado = self.client.get(reverse("exportar"), {"fecha": self.hoy.isoformat()})
+        libro = load_workbook(BytesIO(exportado.content))
+        self.assertIn(f"ID del IPV: {self.hoy:%y-%m}-02", libro.active["A1"].value)
+
+        mes_anterior = (self.hoy.replace(day=1) - timedelta(days=1)).replace(day=1)
+        Turno.objects.create(fecha=mes_anterior, abierto_por=self.eco)
+        cierre_mes_anterior = self.post("cerrar_turno", {"fecha": mes_anterior.isoformat()})
+        self.assertEqual(cierre_mes_anterior.status_code, 200, cierre_mes_anterior.content)
+        self.assertEqual(cierre_mes_anterior.json()["turno"]["folio_ipv"], f"{mes_anterior:%y-%m}-01")
+        self.assertEqual(FolioIPVMensual.objects.count(), 2)
 
     def test_pedido_pendiente_de_cualquier_producto_resta_stock_sin_contar_ingreso(self):
         Entrada.objects.create(producto=self.pan, fecha=self.hoy, cantidad=5)

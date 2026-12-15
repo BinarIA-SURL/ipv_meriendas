@@ -199,6 +199,8 @@ def movimientos_del_dia(fecha):
                 "unidad": m.producto.unidad,
                 "precio": _num(m.producto.precio),
                 "importe": _num(m.cantidad * m.producto.precio),
+                "categoria": m.categoria if isinstance(m, Gasto) else "",
+                "categoria_texto": m.get_categoria_display() if isinstance(m, Gasto) else "",
                 "usuario": m.usuario.get_username() if m.usuario else "",
                 "hora": _hora(m.creado),
                 "autorizado_por": getattr(m, "autorizado_por", ""),

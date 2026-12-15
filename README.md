@@ -150,6 +150,5 @@ npm run build
 ```
 
 
-el id del ipv lleva ano, numero de mes y numero consecutuvo. ej 26-11-01
-agregar en los gastos categorias de gastos administrativos y venta a terceros o por factura. estadisticas delos gastos portipo 
+Los cierres diarios reciben un folio único por mes en formato `AA-MM-NN`. Los gastos de inventario se clasifican como cuenta casa, gasto administrativo o venta a terceros/por factura; los reportes muestran importes estimados por categoría.
 agregar los servicios al ipv aire 20, ponche moto 100, ponche carro 200, carga  vehiculo 150 y cargacelulares 50  carga de otros dispositivos 90 cup
